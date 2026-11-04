@@ -14,7 +14,8 @@ import streamlit as st
 ROOT = Path(__file__).resolve().parent
 SEARCH_ROOTS = (ROOT, ROOT.parent)
 DATA_ROOT = Path("/Users/yaman/Contbetafn/data/New Four")
-ANALYSIS_ROOT = Path("/Volumes/T7/ContinuousBetaFunction/hpcc_outputs")
+ANALYSIS_ROOT = Path("/Volumes/T7/ContinuousBetaFunction/app_plots")
+REFERENCE_FIT2_ORDER = ANALYSIS_ROOT / "fit2" / "order_5_nopriors"
 ANALYSIS_FIT_NAMES = tuple(f"fit{number}" for number in range(1, 13))
 ANALYSIS_ORDER_DIRECTORIES = {
     "fit1": {
@@ -267,7 +268,8 @@ def rerun_app() -> None:
         st.experimental_rerun()
 
 
-def embed_pdf(path: Path, height: int = 780) -> None:
+def embed_pdf(
+        path: Path, height: int = 780, offer_download: bool = True) -> None:
     pdf_bytes = path.read_bytes()
     bitmap = path.with_suffix(".png")
     if len(pdf_bytes) <= 4 * 1024 * 1024:
@@ -283,15 +285,52 @@ def embed_pdf(path: Path, height: int = 780) -> None:
         st.image(str(bitmap), width="stretch")
     else:
         st.info("Use the download button below to open this PDF.")
+    if offer_download:
+        st.download_button(
+            "Download selected file", data=pdf_bytes, file_name=path.name,
+            mime="application/pdf", key=make_widget_key("download_pdf", path),
+        )
+
+
+def is_dense_residual_pdf(path: Path) -> bool:
+    return (
+        path.suffix.lower() == ".pdf"
+        and "interpolation_beta_gf_residuals_over_sigma_total" in path.stem.lower()
+        and path.with_suffix(".png").is_file()
+    )
+
+
+def display_dense_residual(path: Path, height: int = 780) -> None:
+    """Show a fast raster preview while retaining optional vector rendering."""
+    bitmap = path.with_suffix(".png")
+    st.caption(
+        "Fast preview shown for this dense residual figure. "
+        "Download the vector PDF or enable it below when detailed zooming is needed."
+    )
+    render_vector = st.checkbox(
+        "Render vector PDF",
+        value=False,
+        key=make_widget_key("render_dense_pdf", path),
+    )
+    if render_vector:
+        embed_pdf(path, height=height, offer_download=False)
+    else:
+        st.image(str(bitmap), width="stretch")
     st.download_button(
-        "Download selected file", data=pdf_bytes, file_name=path.name,
-        mime="application/pdf", key=make_widget_key("download_pdf", path),
+        "Download vector PDF",
+        data=path.read_bytes(),
+        file_name=path.name,
+        mime="application/pdf",
+        key=make_widget_key("download_dense_pdf", path),
     )
 
 
 def display_plot(path: Path, height: int = 780) -> None:
     if path.suffix.lower() == ".pdf":
-        embed_pdf(path, height=height)
+        if is_dense_residual_pdf(path):
+            display_dense_residual(path, height=height)
+        else:
+            embed_pdf(path, height=height)
     elif path.suffix.lower() in {".png", ".jpg", ".jpeg"}:
         st.download_button(
             "Download selected file", data=path.read_bytes(), file_name=path.name,
@@ -507,23 +546,47 @@ def available_modes(window: Path) -> list[str]:
 
 def classify_plot(filename: str) -> str:
     stem = Path(filename.lower()).stem
+    stem = re.sub(
+        r"_fit(?:[1-9]|1[0-2])_with_data$", "_with_data", stem
+    )
+    stem = re.sub(r"_fit(?:[1-9]|1[0-2])$", "", stem)
     exact = {
-        "continuum_a2_over_t_beta_fit4": "infinite-volume beta_GF extrapolation",
-        "continuum_a2_over_t_beta_over_g4_fit4": "infinite-volume beta_GF/g_GF^4 extrapolation",
-        "continuum_beta_vs_g2_fit4": "final continuum beta_GF",
-        "continuum_beta_over_g4_vs_g2_fit4": "final continuum beta_GF/g_GF^4",
-        "interpolation_beta_over_g4_fit4_with_data": "interpolation fit with data and coefficients",
-        "interpolation_beta_over_g4_fit4": "interpolation fit",
-        "interpolation_residuals_fit4": "interpolation residuals",
-        "interpolation_quality_fit4": "interpolation quality",
-        "continuum_quality_fit4": "continuum quality",
-        "diagonal_vs_correlated_fit4": "diagonal vs correlated comparison",
-        "figure11_integral_matching_fit4": (
-            "Integral matching across operators with fitted b_p"
+        "continuum_a2_over_t_beta": "continuum beta_GF versus a²/t",
+        "continuum_a2_over_t_beta_over_g4": "continuum beta_GF/g_GF⁴ versus a²/t",
+        "continuum_beta_vs_g2": "final continuum beta_GF versus g_GF²",
+        "continuum_beta_over_g4_vs_g2": "final continuum beta_GF/g_GF⁴ versus g_GF²",
+        "interpolation_beta_over_g4_with_data": "interpolation fit with data and coefficients",
+        "interpolation_beta_over_g4": "interpolation fit",
+        "interpolation_beta_gf_residuals_over_sigma_total_all_flowtimes": (
+            "interpolation residuals (fit − data)/sigma"
         ),
-        "weak_coupling_to_zero_fit4": "weak-coupling extrapolation",
-        "extended_intermediate_to_zero_fit4": "extended intermediate interpolations",
-        "extended_interpolation_continuum_to_zero_fit4": "continuum limit of extended interpolations",
+        "interpolation_quality": "interpolation quality",
+        "continuum_quality": "continuum quality",
+        "diagonal_vs_correlated": "diagonal versus correlated comparison",
+        "figure11_integral_matching": (
+            "integral matching across operators with fitted b_p"
+        ),
+        "weak_coupling_to_zero": "weak-coupling continuation",
+        "smooth_pt_constrained_continuation": (
+            "correlated smooth perturbative continuation"
+        ),
+        "lambda_regular_integrand_vs_g2": "Lambda integrand and error budget",
+        "lambda_regular_integrand_vs_g2_smooth": (
+            "smooth-match Lambda integrand and error budget"
+        ),
+        "processed_massless_limit_infinite_volume": (
+            "massless infinite-volume input data"
+        ),
+        "massless_infinite_volume_beta_vs_g2": (
+            "massless infinite-volume beta_GF versus g_GF²"
+        ),
+        "massless_infinite_volume_beta_over_g4_vs_g2": (
+            "massless infinite-volume beta_GF/g_GF⁴ versus g_GF²"
+        ),
+        "extended_intermediate_to_zero": "extended intermediate interpolations",
+        "extended_interpolation_continuum_to_zero": (
+            "continuum limit of extended interpolations"
+        ),
     }
     if stem in exact:
         return exact[stem]
@@ -624,13 +687,13 @@ def render_analysis_tab() -> None:
             return
         order = st.selectbox(
             "Interpolation order", orders, format_func=pretty_order,
-            key="analysis_order",
+            key=make_widget_key("analysis_order", result_root),
         )
         sampling_directories = list_sampling_directories(order)
         sampling = st.selectbox(
             "Continuum flow-time sampling", sampling_directories,
             format_func=lambda path: sampling_label(path, order),
-            key="analysis_sampling",
+            key=make_widget_key("analysis_sampling", order),
         )
         windows = list_windows(sampling)
         if not windows:
@@ -638,7 +701,7 @@ def render_analysis_tab() -> None:
             return
         window = st.selectbox(
             "Flow-time range", windows, format_func=pretty_window,
-            key="analysis_window",
+            key=make_widget_key("analysis_window", sampling),
         )
         covariance_modes = [mode for mode in ("diagonal", "correlated")
                             if (window / mode).is_dir()]
@@ -650,7 +713,7 @@ def render_analysis_tab() -> None:
         covariance_mode = st.selectbox(
             "Continuum covariance", covariance_modes, index=default_mode,
             format_func=lambda value: value.capitalize(),
-            key="analysis_covariance_mode",
+            key=make_widget_key("analysis_covariance_mode", window),
         )
     fit_tag = fit_directory.name
     is_thinned = sampling != order
@@ -660,14 +723,22 @@ def render_analysis_tab() -> None:
         requested.extend((
             (window, "interpolation_beta_over_g4_with_data",
              "Interpolation fit with data and coefficients"),
+            (window, "interpolation_beta_over_g4",
+             "Interpolation fit"),
+            (window,
+             "interpolation_beta_GF_residuals_over_sigma_total_all_flowtimes",
+             r"Interpolation residuals $(\mathrm{fit}-\mathrm{data})/\sigma$"),
             (window, "interpolation_quality", "Interpolation fit quality"),
         ))
-    requested.extend((
-        (order, "processed_massless_limit_largest_volume",
-         "Massless-limit largest-volume data"),
-        (order, "massless_infinite_volume_beta_and_ratio_vs_g2",
-         "Massless infinite-volume beta and beta/g⁴ versus g²"),
-    ))
+        requested.extend((
+            (window, "processed_massless_limit_infinite_volume",
+             "Massless infinite-volume input data"),
+            (window, "massless_infinite_volume_beta_vs_g2",
+             r"Massless infinite-volume $\beta_{\rm GF}$ versus $g_{\rm GF}^2$"),
+            (window, "massless_infinite_volume_beta_over_g4_vs_g2",
+             (r"Massless infinite-volume $\beta_{\rm GF}/g_{\rm GF}^4$ "
+              r"versus $g_{\rm GF}^2$")),
+        ))
     requested.extend((
         (window / covariance_mode, "continuum_beta_over_g4_vs_g2",
          rf"{covariance_label} continuum $\beta_{{\rm GF}}/g_{{\rm GF}}^4$ versus $g_{{\rm GF}}^2$"),
@@ -691,8 +762,22 @@ def render_analysis_tab() -> None:
         requested.extend((
             (window / "correlated", "figure11_integral_matching",
              "Integral matching across operators with fitted b_p (correlated)"),
+            (window / "correlated", "weak_coupling_to_zero",
+             "Weak-coupling continuation (correlated)"),
+            (window / "correlated", "smooth_pt_constrained_continuation",
+             "Smooth perturbative continuation (correlated)"),
+            (window / "correlated", "lambda_regular_integrand_vs_g2",
+             "Lambda integrand and regional error budget (correlated)"),
+            (window / "correlated", "lambda_regular_integrand_vs_g2_smooth",
+             "Smooth-match Lambda integrand and regional error budget (correlated)"),
             (order, "lambda_parameter_by_window",
              "Interim blinded Lambda parameter across flow-time windows"),
+            (order, "lambda_parameter_by_window_smooth",
+             "Smooth-match blinded Lambda parameter across flow-time windows"),
+            (order, "lambda_regional_error_budget",
+             "Lambda regional error budget across flow-time windows"),
+            (order, "lambda_regional_error_budget_smooth",
+             "Smooth-match Lambda regional error budget across flow-time windows"),
         ))
         if fit_tag not in {"fit1", "fit2", "fit3"}:
             requested.extend((
@@ -755,10 +840,10 @@ def render_analysis_tab() -> None:
 
 
 INFINITE_VOLUME_PLOTS = (
-    (r"$g_{\rm GF}^{2}$ versus inverse volume", "infinite_volume_all_beta_fit4"),
-    (r"$\beta_{\rm GF}$ versus inverse volume", "infinite_volume_beta_vs_invV_fit4"),
+    (r"$g_{\rm GF}^{2}$ versus inverse volume", "infinite_volume_all_beta"),
+    (r"$\beta_{\rm GF}$ versus inverse volume", "infinite_volume_beta_vs_invV"),
     (r"$\beta_{\rm GF}/g_{\rm GF}^{4}$ versus inverse volume",
-     "infinite_volume_beta_over_g4_vs_invV_fit4"),
+     "infinite_volume_beta_over_g4_vs_invV"),
 )
 
 
@@ -775,36 +860,28 @@ def render_iv_tab() -> None:
     st.markdown("### Infinite-volume extrapolation plots")
     controls, plots_col = st.columns([0.95, 3.05], gap="large")
     with controls:
-        configuration = ANALYSIS_ROOT / "fit4_nopriors"
-        if not configuration.is_dir():
-            st.error("The Fit 4 no-prior result folder was not found on T7.")
+        if not REFERENCE_FIT2_ORDER.is_dir():
+            st.error("The Fit 2 order 5 result folder was not found on T7.")
             return
-        st.markdown("**Fit4 prior configuration**")
-        st.markdown("No coefficient priors")
-        orders = list_analysis_orders(configuration, "fit4")
-        if not orders:
-            st.warning("No completed Fit 4 no-prior order folders were found.")
-            return
-        order = st.selectbox("Correction order", orders, format_func=pretty_order,
-                             key="iv_order")
+        st.markdown("**Source**")
+        st.markdown("Fit 2, order 5, no priors")
         if st.button("Rescan IV plots", width="stretch", key="iv_rescan"):
             rerun_app()
     with plots_col:
-        st.markdown(
-            f"**Configuration:** No coefficient priors &nbsp; | &nbsp; "
-            f"**Order:** `{pretty_order(order)}`"
-        )
         for plot_label, stem in INFINITE_VOLUME_PLOTS:
             st.markdown(f"#### {plot_label}")
-            plot_path = order_level_plot(order, stem)
+            plot_path = result_plot(REFERENCE_FIT2_ORDER, stem, "fit2")
             if plot_path:
                 display_plot(plot_path, height=720)
             else:
-                st.warning(f"The selected order does not contain `{stem}.png` or `.pdf`.")
+                st.warning(
+                    f"Fit 2 order 5 does not contain `{stem}_fit2.pdf` or `.png`."
+                )
 
 
 CHIRAL_BETAS = (
     ("7p00", "7"),
+    ("7p125", "7.125"),
     ("7p25", "7.25"),
     ("7p50", "7.5"),
 )
@@ -819,55 +896,20 @@ def render_chiral_tab() -> None:
     controls, plots_col = st.columns([0.95, 3.05], gap="large")
     with controls:
         if st.button("Rescan results", width="stretch", key="chiral_rescan"):
-            discover_analysis_fits.clear()
-            discover_fit4_analysis_configurations.clear()
             rerun_app()
-        fits = [Path(value) for value in discover_analysis_fits()]
-        if not fits:
-            st.error(
-                "No Fit 1–12 analysis folders were found. "
-                "Connect the T7 drive and rescan."
-            )
+        if not REFERENCE_FIT2_ORDER.is_dir():
+            st.error("The Fit 2 order 5 result folder was not found on T7.")
             return
-        fit_directory = st.selectbox(
-            "Fit family", fits, format_func=fit_family_label,
-            key="chiral_fit_family",
-        )
-        result_root = fit_directory
-        if fit_directory.name == "fit4":
-            configurations = [
-                Path(value) for value in discover_fit4_analysis_configurations()
-            ]
-            if not configurations:
-                st.warning("No completed Fit 4 configurations were found.")
-                return
-            default_configuration = next(
-                (index for index, path in enumerate(configurations)
-                 if path.name == "fit4_nopriors"),
-                0,
-            )
-            result_root = st.selectbox(
-                "Fit 4 prior configuration", configurations,
-                index=default_configuration, format_func=configuration_label,
-                key="chiral_fit4_configuration",
-            )
-        orders = list_analysis_orders(result_root, fit_directory.name)
-        if not orders:
-            st.warning(f"No completed order folders were found in `{result_root}`.")
-            return
-        order = st.selectbox(
-            "Interpolation order", orders, format_func=pretty_order,
-            key="chiral_order",
-        )
+        st.markdown("**Source**")
+        st.markdown("Fit 2, order 5, no priors")
 
-    fit_tag = fit_directory.name
     with plots_col:
         found = 0
         for beta_tag, beta_label in CHIRAL_BETAS:
             st.markdown(rf"#### $\beta_b={beta_label}$")
             for observable, plot_label in CHIRAL_OBSERVABLES:
                 stem = f"chiral_extrapolation_{observable}_{beta_tag}"
-                plot_path = result_plot(order, stem, fit_tag)
+                plot_path = result_plot(REFERENCE_FIT2_ORDER, stem, "fit2")
                 if plot_path is None:
                     st.warning(
                         f"No {plot_label} plot was found for "
@@ -879,8 +921,8 @@ def render_chiral_tab() -> None:
                 display_plot(plot_path, height=720)
         if found == 0:
             st.info(
-                "This completed order predates the chiral-analysis outputs. "
-                "Rescan after its updated results are copied to T7."
+                "Fit 2 order 5 does not contain the chiral-analysis outputs. "
+                "Rescan after the updated results are copied to T7."
             )
 
 
