@@ -1,0 +1,1122 @@
+{
+  "schema": 1,
+  "profiles": {
+    "main": [
+      {
+        "when": {
+          "phase": "massive",
+          "n": {
+            "lt": 2
+          },
+          "field": "spin"
+        },
+        "settings": {
+          "model": {
+            "$type": "JointModel",
+            "kwargs": {
+              "continuum": {
+                "$type": "AnchoredPolynomialModel",
+                "kwargs": {
+                  "anchor": {
+                    "$call": "continuum_anchor",
+                    "args": [
+                      "trivial"
+                    ],
+                    "kwargs": {
+                      "slope": true,
+                      "end": null
+                    }
+                  },
+                  "degree": 8,
+                  "compactification": 4.0
+                }
+              },
+              "artifacts": {
+                "$call": "cutoff_model",
+                "args": [],
+                "kwargs": {
+                  "coupling_powers": [
+                    0,
+                    1,
+                    2,
+                    3
+                  ],
+                  "time_powers": [
+                    1,
+                    2
+                  ],
+                  "reference_time": 16.0
+                }
+              }
+            }
+          },
+          "regions": [
+            {
+              "$type": "JointRegion",
+              "kwargs": {
+                "name": "trivial",
+                "bare_couplings": [
+                  null,
+                  {
+                    "$mul": [
+                      {
+                        "$ref": "critical_weight"
+                      },
+                      0.9999
+                    ]
+                  }
+                ],
+                "exclude_couplings": [],
+                "model": null
+              }
+            }
+          ],
+          "covariance": {
+            "$type": "UncorrelatedFit",
+            "kwargs": {}
+          },
+          "times": [
+            16.0,
+            1200.0
+          ],
+          "flow_times": null,
+          "flows": null,
+          "observables": null,
+          "fit": {
+            "$type": "InterpolationFitOptions",
+            "kwargs": {
+              "coupling_errors": true,
+              "maximum_evaluations": 2000,
+              "tolerance": 1e-10
+            }
+          },
+          "maximum_covariance_points": 6000,
+          "common_continuum": false,
+          "time_measure": null,
+          "prediction_range": null,
+          "range_selection": null,
+          "degree_selection": null,
+          "abscissa": null,
+          "common_times": true
+        }
+      },
+      {
+        "when": {
+          "phase": "massive",
+          "n": 2.0,
+          "field": "spin"
+        },
+        "settings": {
+          "model": {
+            "$type": "JointModel",
+            "kwargs": {
+              "continuum": {
+                "$type": "AnchoredPolynomialModel",
+                "kwargs": {
+                  "anchor": {
+                    "$call": "continuum_anchor",
+                    "args": [
+                      "trivial"
+                    ],
+                    "kwargs": {
+                      "slope": true,
+                      "end": null
+                    }
+                  },
+                  "degree": 8,
+                  "compactification": 4.0
+                }
+              },
+              "artifacts": {
+                "$call": "cutoff_model",
+                "args": [],
+                "kwargs": {
+                  "coupling_powers": [
+                    0,
+                    1,
+                    2,
+                    3
+                  ],
+                  "time_powers": [
+                    1,
+                    2
+                  ],
+                  "reference_time": 16.0,
+                  "shape_powers": [
+                    0,
+                    1,
+                    2
+                  ],
+                  "log_powers": [
+                    2,
+                    3
+                  ],
+                  "shape_decay": 4.0,
+                  "prior_widths": null,
+                  "anomalous_dimension": 0.0
+                }
+              }
+            }
+          },
+          "regions": [
+            {
+              "$type": "JointRegion",
+              "kwargs": {
+                "name": "trivial",
+                "bare_couplings": [
+                  null,
+                  {
+                    "$mul": [
+                      {
+                        "$ref": "critical_weight"
+                      },
+                      0.9999
+                    ]
+                  }
+                ],
+                "exclude_couplings": [],
+                "model": null
+              }
+            }
+          ],
+          "covariance": {
+            "$type": "UncorrelatedFit",
+            "kwargs": {}
+          },
+          "times": [
+            16.0,
+            1200.0
+          ],
+          "flow_times": null,
+          "flows": null,
+          "observables": null,
+          "fit": {
+            "$type": "InterpolationFitOptions",
+            "kwargs": {
+              "coupling_errors": true,
+              "maximum_evaluations": 2000,
+              "tolerance": 1e-10
+            }
+          },
+          "maximum_covariance_points": 6000,
+          "common_continuum": false,
+          "time_measure": null,
+          "prediction_range": null,
+          "range_selection": null,
+          "degree_selection": null,
+          "abscissa": null,
+          "common_times": true
+        }
+      },
+      {
+        "when": {
+          "phase": "between",
+          "n": {
+            "lt": 2,
+            "ne": 1.9493588689617927
+          },
+          "field": "spin",
+          "ordered_above_critical": false
+        },
+        "settings": {
+          "model": {
+            "$type": "JointModel",
+            "kwargs": {
+              "continuum": {
+                "$type": "AnchoredPolynomialModel",
+                "kwargs": {
+                  "anchor": {
+                    "$call": "continuum_anchor",
+                    "args": [
+                      "between"
+                    ],
+                    "kwargs": {
+                      "slope": true,
+                      "end": null
+                    }
+                  },
+                  "degree": 8,
+                  "compactification": null
+                }
+              },
+              "artifacts": {
+                "$call": "cutoff_model",
+                "args": [],
+                "kwargs": {
+                  "coupling_powers": [
+                    0,
+                    1,
+                    2,
+                    3
+                  ],
+                  "time_powers": [
+                    1,
+                    2
+                  ],
+                  "reference_time": 16.0
+                }
+              }
+            }
+          },
+          "regions": [
+            {
+              "$type": "JointRegion",
+              "kwargs": {
+                "name": "between",
+                "bare_couplings": [
+                  {
+                    "$mul": [
+                      {
+                        "$ref": "critical_weight"
+                      },
+                      1.0001
+                    ]
+                  },
+                  {
+                    "$mul": [
+                      {
+                        "$ref": "dense_weight"
+                      },
+                      0.999
+                    ]
+                  }
+                ],
+                "exclude_couplings": [],
+                "model": null
+              }
+            }
+          ],
+          "covariance": {
+            "$type": "UncorrelatedFit",
+            "kwargs": {}
+          },
+          "times": [
+            16.0,
+            600.0
+          ],
+          "flow_times": null,
+          "flows": null,
+          "observables": null,
+          "fit": {
+            "$type": "InterpolationFitOptions",
+            "kwargs": {
+              "coupling_errors": true,
+              "maximum_evaluations": 2000,
+              "tolerance": 1e-10
+            }
+          },
+          "maximum_covariance_points": 6000,
+          "common_continuum": false,
+          "time_measure": null,
+          "prediction_range": null,
+          "range_selection": null,
+          "degree_selection": null,
+          "abscissa": null,
+          "common_times": true
+        }
+      },
+      {
+        "when": {
+          "phase": "walking",
+          "n": {
+            "gt": 2
+          },
+          "field": "spin"
+        },
+        "settings": {
+          "model": {
+            "$type": "JointModel",
+            "kwargs": {
+              "continuum": {
+                "$type": "AnchoredPolynomialModel",
+                "kwargs": {
+                  "anchor": {
+                    "$call": "continuum_anchor",
+                    "args": [
+                      "walking"
+                    ],
+                    "kwargs": {
+                      "end": {
+                        "$source": {
+                          "op": "minimum_coupling",
+                          "min_time": 32.0,
+                          "offset": -0.005
+                        }
+                      }
+                    }
+                  },
+                  "degree": 10,
+                  "compactification": 4.0
+                }
+              },
+              "artifacts": {
+                "$call": "cutoff_model",
+                "args": [],
+                "kwargs": {
+                  "coupling_powers": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5
+                  ],
+                  "time_powers": [
+                    1,
+                    2
+                  ],
+                  "reference_time": 16.0
+                }
+              }
+            }
+          },
+          "regions": [
+            {
+              "$type": "JointRegion",
+              "kwargs": {
+                "name": "walking",
+                "bare_couplings": [
+                  null,
+                  null
+                ],
+                "exclude_couplings": [],
+                "model": null
+              }
+            }
+          ],
+          "covariance": {
+            "$type": "UncorrelatedFit",
+            "kwargs": {}
+          },
+          "times": [
+            32.0,
+            1200.0
+          ],
+          "flow_times": null,
+          "flows": null,
+          "observables": null,
+          "fit": {
+            "$type": "InterpolationFitOptions",
+            "kwargs": {
+              "coupling_errors": true,
+              "maximum_evaluations": 2000,
+              "tolerance": 1e-10
+            }
+          },
+          "maximum_covariance_points": 6000,
+          "common_continuum": false,
+          "time_measure": null,
+          "prediction_range": null,
+          "range_selection": null,
+          "degree_selection": null,
+          "abscissa": null,
+          "common_times": true
+        }
+      },
+      {
+        "when": {
+          "phase": "ordered",
+          "field": "spin",
+          "n": {
+            "lt": 2
+          },
+          "ordered_above_critical": true
+        },
+        "settings": {
+          "model": {
+            "$type": "JointModel",
+            "kwargs": {
+              "continuum": {
+                "$type": "AnchoredPolynomialModel",
+                "kwargs": {
+                  "anchor": {
+                    "$call": "continuum_anchor",
+                    "args": [
+                      "between"
+                    ],
+                    "kwargs": {
+                      "slope": true,
+                      "end": null
+                    }
+                  },
+                  "degree": 8,
+                  "compactification": 0.3
+                }
+              },
+              "artifacts": {
+                "$call": "cutoff_model",
+                "args": [],
+                "kwargs": {
+                  "coupling_powers": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5
+                  ],
+                  "time_powers": [
+                    1,
+                    2
+                  ],
+                  "reference_time": 16.0
+                }
+              }
+            }
+          },
+          "regions": [
+            {
+              "$type": "JointRegion",
+              "kwargs": {
+                "name": "between",
+                "bare_couplings": [
+                  {
+                    "$mul": [
+                      {
+                        "$ref": "critical_weight"
+                      },
+                      1.0001
+                    ]
+                  },
+                  {
+                    "$mul": [
+                      {
+                        "$ref": "dense_weight"
+                      },
+                      0.999
+                    ]
+                  }
+                ],
+                "exclude_couplings": [],
+                "model": null
+              }
+            }
+          ],
+          "covariance": {
+            "$type": "UncorrelatedFit",
+            "kwargs": {}
+          },
+          "times": [
+            16.0,
+            1200.0
+          ],
+          "flow_times": null,
+          "flows": null,
+          "observables": null,
+          "fit": {
+            "$type": "InterpolationFitOptions",
+            "kwargs": {
+              "coupling_errors": true,
+              "maximum_evaluations": 2000,
+              "tolerance": 1e-10
+            }
+          },
+          "maximum_covariance_points": 6000,
+          "common_continuum": false,
+          "time_measure": null,
+          "prediction_range": null,
+          "range_selection": null,
+          "degree_selection": null,
+          "abscissa": null,
+          "common_times": true
+        }
+      },
+      {
+        "when": {
+          "phase": "ordered",
+          "field": "potts",
+          "n": {
+            "lte": 2
+          }
+        },
+        "settings": {
+          "model": {
+            "$type": "JointModel",
+            "kwargs": {
+              "continuum": {
+                "$type": "AnchoredPolynomialModel",
+                "kwargs": {
+                  "anchor": {
+                    "$call": "continuum_anchor",
+                    "args": [
+                      "trivial"
+                    ],
+                    "kwargs": {
+                      "slope": true,
+                      "end": null
+                    }
+                  },
+                  "degree": 8,
+                  "compactification": 0.3
+                }
+              },
+              "artifacts": {
+                "$call": "cutoff_model",
+                "args": [],
+                "kwargs": {
+                  "coupling_powers": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5
+                  ],
+                  "time_powers": [
+                    1,
+                    2
+                  ],
+                  "reference_time": 16.0
+                }
+              }
+            }
+          },
+          "regions": [
+            {
+              "$type": "JointRegion",
+              "kwargs": {
+                "name": "trivial",
+                "bare_couplings": [
+                  null,
+                  {
+                    "$mul": [
+                      {
+                        "$ref": "critical_weight"
+                      },
+                      0.9999
+                    ]
+                  }
+                ],
+                "exclude_couplings": [],
+                "model": null
+              }
+            }
+          ],
+          "covariance": {
+            "$type": "UncorrelatedFit",
+            "kwargs": {}
+          },
+          "times": [
+            16.0,
+            1200.0
+          ],
+          "flow_times": null,
+          "flows": null,
+          "observables": null,
+          "fit": {
+            "$type": "InterpolationFitOptions",
+            "kwargs": {
+              "coupling_errors": true,
+              "maximum_evaluations": 2000,
+              "tolerance": 1e-10
+            }
+          },
+          "maximum_covariance_points": 6000,
+          "common_continuum": false,
+          "time_measure": null,
+          "prediction_range": null,
+          "range_selection": null,
+          "degree_selection": null,
+          "abscissa": null,
+          "common_times": true
+        }
+      },
+      {
+        "when": {
+          "phase": "between",
+          "n": 1.9493588689617927,
+          "field": "spin",
+          "ordered_above_critical": false
+        },
+        "settings": {
+          "model": {
+            "$type": "JointModel",
+            "kwargs": {
+              "continuum": {
+                "$type": "AnchoredPolynomialModel",
+                "kwargs": {
+                  "anchor": {
+                    "$type": "EndpointAnchor",
+                    "kwargs": {
+                      "low": {
+                        "$ref": "infrared_zero"
+                      },
+                      "high": {
+                        "$ref": "ultraviolet_zero"
+                      },
+                      "low_taylor": [
+                        {
+                          "$mul": [
+                            0.5,
+                            {
+                              "$sum": [
+                                {
+                                  "$call": "thermal_dimension",
+                                  "args": [
+                                    "dense"
+                                  ]
+                                },
+                                -2.0
+                              ]
+                            }
+                          ]
+                        }
+                      ],
+                      "high_taylor": [
+                        {
+                          "$mul": [
+                            0.5,
+                            {
+                              "$sum": [
+                                {
+                                  "$call": "thermal_dimension",
+                                  "args": [
+                                    "critical"
+                                  ]
+                                },
+                                -2.0
+                              ]
+                            }
+                          ]
+                        }
+                      ],
+                      "label": "between the zeros, both slopes imposed",
+                      "low_zero": true,
+                      "high_zero": true
+                    }
+                  },
+                  "degree": 0,
+                  "compactification": null
+                }
+              },
+              "artifacts": {
+                "$call": "cutoff_model",
+                "args": [],
+                "kwargs": {
+                  "coupling_powers": [
+                    0,
+                    1,
+                    2,
+                    3
+                  ],
+                  "time_powers": [
+                    1,
+                    2
+                  ],
+                  "reference_time": 16.0
+                }
+              }
+            }
+          },
+          "regions": [
+            {
+              "$type": "JointRegion",
+              "kwargs": {
+                "name": "between",
+                "bare_couplings": [
+                  {
+                    "$mul": [
+                      {
+                        "$ref": "critical_weight"
+                      },
+                      1.0001
+                    ]
+                  },
+                  {
+                    "$mul": [
+                      {
+                        "$ref": "dense_weight"
+                      },
+                      0.999
+                    ]
+                  }
+                ],
+                "exclude_couplings": [],
+                "model": null
+              }
+            }
+          ],
+          "covariance": {
+            "$type": "UncorrelatedFit",
+            "kwargs": {}
+          },
+          "times": [
+            32.0,
+            600.0
+          ],
+          "flow_times": null,
+          "flows": null,
+          "observables": null,
+          "fit": {
+            "$type": "InterpolationFitOptions",
+            "kwargs": {
+              "coupling_errors": true,
+              "maximum_evaluations": 2000,
+              "tolerance": 1e-10
+            }
+          },
+          "maximum_covariance_points": 6000,
+          "common_continuum": false,
+          "time_measure": null,
+          "prediction_range": null,
+          "range_selection": null,
+          "degree_selection": {
+            "$type": "DegreeSelection",
+            "kwargs": {
+              "degrees": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "preference": [
+                1,
+                2,
+                0,
+                3
+              ],
+              "minimum_q": 0.05
+            }
+          },
+          "abscissa": null,
+          "common_times": true
+        }
+      },
+      {
+        "when": {
+          "phase": "dense",
+          "n": {
+            "lt": 2
+          },
+          "field": "spin",
+          "ordered_above_critical": false
+        },
+        "settings": {
+          "model": {
+            "$type": "JointModel",
+            "kwargs": {
+              "continuum": {
+                "$type": "AnchoredPolynomialModel",
+                "kwargs": {
+                  "anchor": {
+                    "$call": "continuum_anchor",
+                    "args": [
+                      "ultraviolet"
+                    ],
+                    "kwargs": {
+                      "slope": true,
+                      "end": {
+                        "$source": {
+                          "op": "dense_endpoint",
+                          "bare_boundary": {
+                            "$mul": [
+                              {
+                                "$ref": "dense_weight"
+                              },
+                              0.9999999
+                            ]
+                          },
+                          "reference": {
+                            "$ref": "infrared_zero"
+                          },
+                          "offset": -0.004
+                        }
+                      }
+                    }
+                  },
+                  "degree": 8,
+                  "compactification": null
+                }
+              },
+              "artifacts": {
+                "$call": "cutoff_model",
+                "args": [],
+                "kwargs": {
+                  "coupling_powers": [
+                    0,
+                    1,
+                    2,
+                    3
+                  ],
+                  "time_powers": [
+                    1,
+                    2
+                  ],
+                  "reference_time": 16.0
+                }
+              }
+            }
+          },
+          "regions": [
+            {
+              "$type": "JointRegion",
+              "kwargs": {
+                "name": "ultraviolet",
+                "bare_couplings": [
+                  {
+                    "$mul": [
+                      {
+                        "$ref": "critical_weight"
+                      },
+                      1.0001
+                    ]
+                  },
+                  null
+                ],
+                "exclude_couplings": [],
+                "model": null
+              }
+            }
+          ],
+          "covariance": {
+            "$type": "UncorrelatedFit",
+            "kwargs": {}
+          },
+          "times": [
+            16.0,
+            600.0
+          ],
+          "flow_times": null,
+          "flows": null,
+          "observables": null,
+          "fit": {
+            "$type": "InterpolationFitOptions",
+            "kwargs": {
+              "coupling_errors": true,
+              "maximum_evaluations": 2000,
+              "tolerance": 1e-10
+            }
+          },
+          "maximum_covariance_points": 6000,
+          "common_continuum": false,
+          "time_measure": null,
+          "prediction_range": null,
+          "range_selection": null,
+          "degree_selection": null,
+          "abscissa": null,
+          "common_times": true
+        }
+      },
+      {
+        "when": {
+          "phase": "first_branch",
+          "n": {
+            "lte": 2
+          },
+          "field": "potts"
+        },
+        "settings": {
+          "model": {
+            "$type": "JointModel",
+            "kwargs": {
+              "continuum": {
+                "$type": "AnchoredPolynomialModel",
+                "kwargs": {
+                  "anchor": {
+                    "$call": "continuum_anchor",
+                    "args": [
+                      "ultraviolet"
+                    ],
+                    "kwargs": {
+                      "slope": true,
+                      "end": {
+                        "$sum": [
+                          {
+                            "$ref": "infrared_zero"
+                          },
+                          -0.07
+                        ]
+                      }
+                    }
+                  },
+                  "degree": 3,
+                  "compactification": null
+                }
+              },
+              "artifacts": {
+                "$call": "cutoff_model",
+                "args": [],
+                "kwargs": {
+                  "coupling_powers": [
+                    0,
+                    1,
+                    2,
+                    3
+                  ],
+                  "time_powers": [
+                    1
+                  ],
+                  "reference_time": 16.0
+                }
+              }
+            }
+          },
+          "regions": [
+            {
+              "$type": "JointRegion",
+              "kwargs": {
+                "name": "ultraviolet",
+                "bare_couplings": [
+                  {
+                    "$mul": [
+                      {
+                        "$ref": "critical_weight"
+                      },
+                      1.0001
+                    ]
+                  },
+                  {
+                    "$source": {
+                      "op": "first_branch_upper",
+                      "critical": {
+                        "$ref": "critical_weight"
+                      },
+                      "critical_factor": 1.0000001,
+                      "end": {
+                        "$sum": [
+                          {
+                            "$ref": "infrared_zero"
+                          },
+                          -0.07
+                        ]
+                      },
+                      "max_time": 300.0,
+                      "upper_factor": 1.00001
+                    }
+                  }
+                ],
+                "exclude_couplings": [],
+                "model": null
+              }
+            }
+          ],
+          "covariance": {
+            "$type": "UncorrelatedFit",
+            "kwargs": {}
+          },
+          "times": [
+            16.0,
+            300.0
+          ],
+          "flow_times": null,
+          "flows": null,
+          "observables": null,
+          "fit": {
+            "$type": "InterpolationFitOptions",
+            "kwargs": {
+              "coupling_errors": true,
+              "maximum_evaluations": 2000,
+              "tolerance": 1e-10
+            }
+          },
+          "maximum_covariance_points": 6000,
+          "common_continuum": false,
+          "time_measure": null,
+          "prediction_range": null,
+          "range_selection": null,
+          "degree_selection": null,
+          "abscissa": null,
+          "common_times": true
+        }
+      },
+      {
+        "when": {
+          "phase": "massive",
+          "n": {
+            "gt": 2
+          },
+          "field": "spin"
+        },
+        "settings": {
+          "model": {
+            "$type": "JointModel",
+            "kwargs": {
+              "continuum": {
+                "$type": "AnchoredPolynomialModel",
+                "kwargs": {
+                  "anchor": {
+                    "$call": "continuum_anchor",
+                    "args": [
+                      "walking"
+                    ],
+                    "kwargs": {
+                      "end": {
+                        "$source": {
+                          "op": "minimum_coupling",
+                          "min_time": 32.0,
+                          "offset": -0.005
+                        }
+                      }
+                    }
+                  },
+                  "degree": 10,
+                  "compactification": 4.0
+                }
+              },
+              "artifacts": {
+                "$call": "cutoff_model",
+                "args": [],
+                "kwargs": {
+                  "coupling_powers": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5
+                  ],
+                  "time_powers": [
+                    1,
+                    2
+                  ],
+                  "reference_time": 16.0
+                }
+              }
+            }
+          },
+          "regions": [
+            {
+              "$type": "JointRegion",
+              "kwargs": {
+                "name": "walking",
+                "bare_couplings": [
+                  null,
+                  null
+                ],
+                "exclude_couplings": [],
+                "model": null
+              }
+            }
+          ],
+          "covariance": {
+            "$type": "UncorrelatedFit",
+            "kwargs": {}
+          },
+          "times": [
+            32.0,
+            1200.0
+          ],
+          "flow_times": null,
+          "flows": null,
+          "observables": null,
+          "fit": {
+            "$type": "InterpolationFitOptions",
+            "kwargs": {
+              "coupling_errors": true,
+              "maximum_evaluations": 2000,
+              "tolerance": 1e-10
+            }
+          },
+          "maximum_covariance_points": 6000,
+          "common_continuum": false,
+          "time_measure": null,
+          "prediction_range": null,
+          "range_selection": null,
+          "degree_selection": null,
+          "abscissa": null,
+          "common_times": true
+        }
+      }
+    ]
+  }
+}

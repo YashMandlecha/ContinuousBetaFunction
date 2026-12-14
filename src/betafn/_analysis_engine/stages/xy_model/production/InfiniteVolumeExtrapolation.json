@@ -1,0 +1,196 @@
+{
+  "schema": 1,
+  "profiles": {
+    "main": [
+      {
+        "when": {
+          "phase": "massive"
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": [
+                2,
+                4
+              ],
+              "logs": [
+                2
+              ]
+            }
+          },
+          "times": [
+            16.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 2,
+              "damping": "massive-torus",
+              "length": {
+                "$type": "KosterlitzThoulessLength",
+                "kwargs": {
+                  "critical": 0.8929,
+                  "start": [
+                    -1.0,
+                    1.7
+                  ],
+                  "bounds": [
+                    [
+                      -8.0,
+                      6.0
+                    ],
+                    [
+                      0.2,
+                      6.0
+                    ]
+                  ],
+                  "massive_side": "above"
+                }
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "critical"
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": [
+                2,
+                4
+              ],
+              "logs": [
+                2
+              ]
+            }
+          },
+          "times": [
+            16.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 2,
+              "damping": null,
+              "length": null,
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      }
+    ],
+    "long": [
+      {
+        "when": {
+          "phase": "massive"
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": [
+                2,
+                4
+              ],
+              "logs": [
+                2
+              ]
+            }
+          },
+          "times": [
+            16.0,
+            21000.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 2,
+              "damping": "massive-torus",
+              "length": {
+                "$type": "KosterlitzThoulessLength",
+                "kwargs": {
+                  "critical": 0.8929,
+                  "start": [
+                    -1.0,
+                    1.7
+                  ],
+                  "bounds": [
+                    [
+                      -8.0,
+                      6.0
+                    ],
+                    [
+                      0.2,
+                      6.0
+                    ]
+                  ],
+                  "massive_side": "above"
+                }
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      }
+    ]
+  }
+}

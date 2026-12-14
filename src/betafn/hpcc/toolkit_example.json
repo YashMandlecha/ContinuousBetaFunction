@@ -1,0 +1,9 @@
+{
+  "ANALYSIS_METHOD": "compactified",
+  "COMPACTIFIED_FLOW_WINDOWS": [[3.0, 5.0]],
+  "CENTRAL_WINDOW_SELECTION": [3.0, 5.0],
+  "RUN_PHYSICAL_SCALE": false,
+  "RUN_ALPHA_S": false,
+  "RUN_LAMBDA_SYSTEMATICS": false,
+  "RUN_THINNING": false
+}

@@ -92,6 +92,7 @@ class AnalysisConfig:
     correlated: bool = True
     scan_windows: tuple[tuple[float, float], ...] = tuple()
     verbosity: int = 1
+    one_loop_options: dict | None = None
 
     def __post_init__(self):
         mnt, mxt = self.continuum_window
@@ -132,6 +133,10 @@ class AnalysisConfig:
             "couplings": None if self.couplings is None else list(self.couplings),
             "volumes": None if self.volumes is None else {key: list(value) for key, value in self.volumes.items()},
             "correction": self.correction,
+            "one_loop_options": (None if self.one_loop_options is None else {
+                key: str(value) if hasattr(value, '__fspath__') else value
+                for key, value in self.one_loop_options.items()
+            }),
             "binsize": self.binsize,
             "use_gamma_method": self.use_gamma_method,
             "gamma_window_factor": self.gamma_window_factor,

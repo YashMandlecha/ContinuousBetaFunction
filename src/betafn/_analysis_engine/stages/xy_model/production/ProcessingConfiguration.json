@@ -1,0 +1,160 @@
+{
+  "schema": 1,
+  "profiles": {
+    "main": [
+      {
+        "when": {
+          "phase": null
+        },
+        "settings": {
+          "dataset": {
+            "flows": [
+              "linear"
+            ],
+            "observables": [
+              "e"
+            ],
+            "times": [
+              1e-12,
+              1e+100
+            ],
+            "ensembles": null,
+            "combine": {}
+          },
+          "correction": {
+            "$type": "CorrectionConfiguration",
+            "kwargs": {
+              "correction": {
+                "$type": "RawCoupling",
+                "kwargs": {}
+              }
+            }
+          },
+          "averaging": {
+            "$type": "StatisticsConfiguration",
+            "kwargs": {
+              "method": {
+                "$type": "TieredBartlettLongRunCovariance",
+                "kwargs": {
+                  "tiers": [
+                    [
+                      256,
+                      64
+                    ]
+                  ],
+                  "fallback_lag": 32,
+                  "relative_tolerance": 0.25,
+                  "on_unresolved": {
+                    "$enum": "UnresolvedAutocorrelationAction.Record"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "when": {
+          "phase": "massive"
+        },
+        "settings": {
+          "dataset": {
+            "flows": [
+              "linear"
+            ],
+            "observables": [
+              "e"
+            ],
+            "times": [
+              1e-12,
+              1e+100
+            ],
+            "ensembles": null,
+            "combine": {}
+          },
+          "correction": {
+            "$type": "CorrectionConfiguration",
+            "kwargs": {
+              "correction": {
+                "$type": "RawCoupling",
+                "kwargs": {}
+              }
+            }
+          },
+          "averaging": {
+            "$type": "StatisticsConfiguration",
+            "kwargs": {
+              "method": {
+                "$type": "TieredBartlettLongRunCovariance",
+                "kwargs": {
+                  "tiers": [
+                    [
+                      256,
+                      64
+                    ]
+                  ],
+                  "fallback_lag": 32,
+                  "relative_tolerance": 0.25,
+                  "on_unresolved": {
+                    "$enum": "UnresolvedAutocorrelationAction.Record"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "when": {
+          "phase": "critical"
+        },
+        "settings": {
+          "dataset": {
+            "flows": [
+              "linear"
+            ],
+            "observables": [
+              "e"
+            ],
+            "times": [
+              1e-12,
+              1e+100
+            ],
+            "ensembles": null,
+            "combine": {}
+          },
+          "correction": {
+            "$type": "CorrectionConfiguration",
+            "kwargs": {
+              "correction": {
+                "$type": "RawCoupling",
+                "kwargs": {}
+              }
+            }
+          },
+          "averaging": {
+            "$type": "StatisticsConfiguration",
+            "kwargs": {
+              "method": {
+                "$type": "TieredBartlettLongRunCovariance",
+                "kwargs": {
+                  "tiers": [
+                    [
+                      256,
+                      64
+                    ]
+                  ],
+                  "fallback_lag": 32,
+                  "relative_tolerance": 0.25,
+                  "on_unresolved": {
+                    "$enum": "UnresolvedAutocorrelationAction.Record"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    ]
+  }
+}

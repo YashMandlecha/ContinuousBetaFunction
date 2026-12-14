@@ -1,0 +1,712 @@
+{
+  "schema": 1,
+  "profiles": {
+    "main": [
+      {
+        "when": {
+          "phase": "massive"
+        },
+        "settings": {
+          "model": {
+            "$type": "JointModel",
+            "kwargs": {
+              "continuum": {
+                "$type": "AnchoredPolynomialModel",
+                "kwargs": {
+                  "anchor": {
+                    "$call": "continuum_anchor",
+                    "args": [],
+                    "kwargs": {
+                      "order": 2
+                    }
+                  },
+                  "degree": 8,
+                  "compactification": 4.0
+                }
+              },
+              "artifacts": {
+                "$call": "cutoff_model",
+                "args": [],
+                "kwargs": {
+                  "coupling_powers": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5
+                  ],
+                  "time_powers": [
+                    1,
+                    2
+                  ],
+                  "log_powers": [
+                    2,
+                    3,
+                    4
+                  ],
+                  "shape_powers": [
+                    0,
+                    1,
+                    2
+                  ],
+                  "reference_time": 16.0,
+                  "shape_decay": 4.0,
+                  "prior_widths": null,
+                  "anomalous_dimension": 0.0
+                }
+              }
+            }
+          },
+          "regions": [
+            {
+              "$type": "JointRegion",
+              "kwargs": {
+                "name": "massive",
+                "bare_couplings": [
+                  0.9225,
+                  null
+                ],
+                "exclude_couplings": [],
+                "model": null
+              }
+            }
+          ],
+          "covariance": {
+            "$type": "UncorrelatedFit",
+            "kwargs": {}
+          },
+          "times": [
+            16.0,
+            1200.0
+          ],
+          "flow_times": null,
+          "flows": null,
+          "observables": null,
+          "fit": {
+            "$type": "InterpolationFitOptions",
+            "kwargs": {
+              "coupling_errors": true,
+              "maximum_evaluations": 2000,
+              "tolerance": 1e-10
+            }
+          },
+          "maximum_covariance_points": 6000,
+          "common_continuum": false,
+          "time_measure": null,
+          "prediction_range": null,
+          "range_selection": null,
+          "degree_selection": null,
+          "abscissa": null,
+          "common_times": true
+        }
+      }
+    ],
+    "near_0925_32": [
+      {
+        "when": {
+          "phase": "massive"
+        },
+        "settings": {
+          "model": {
+            "$type": "JointModel",
+            "kwargs": {
+              "continuum": {
+                "$type": "AnchoredPolynomialModel",
+                "kwargs": {
+                  "anchor": {
+                    "$call": "continuum_anchor",
+                    "args": [],
+                    "kwargs": {
+                      "order": 2
+                    }
+                  },
+                  "degree": 8,
+                  "compactification": 4.0
+                }
+              },
+              "artifacts": {
+                "$call": "cutoff_model",
+                "args": [],
+                "kwargs": {
+                  "coupling_powers": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5
+                  ],
+                  "time_powers": [
+                    1,
+                    2
+                  ],
+                  "log_powers": [
+                    2,
+                    3,
+                    4
+                  ],
+                  "shape_powers": [
+                    0,
+                    1,
+                    2
+                  ],
+                  "reference_time": 16.0,
+                  "shape_decay": 4.0,
+                  "prior_widths": null,
+                  "anomalous_dimension": 0.0
+                }
+              }
+            }
+          },
+          "regions": [
+            {
+              "$type": "JointRegion",
+              "kwargs": {
+                "name": "massive",
+                "bare_couplings": [
+                  0.9225,
+                  null
+                ],
+                "exclude_couplings": [],
+                "model": null
+              }
+            }
+          ],
+          "covariance": {
+            "$type": "UncorrelatedFit",
+            "kwargs": {}
+          },
+          "times": [
+            32.0,
+            20000.0
+          ],
+          "flow_times": null,
+          "flows": null,
+          "observables": null,
+          "fit": {
+            "$type": "InterpolationFitOptions",
+            "kwargs": {
+              "coupling_errors": true,
+              "maximum_evaluations": 2000,
+              "tolerance": 1e-10
+            }
+          },
+          "maximum_covariance_points": 6000,
+          "common_continuum": false,
+          "time_measure": null,
+          "prediction_range": null,
+          "range_selection": null,
+          "degree_selection": null,
+          "abscissa": null,
+          "common_times": true
+        }
+      }
+    ],
+    "near_092_32": [
+      {
+        "when": {
+          "phase": "massive"
+        },
+        "settings": {
+          "model": {
+            "$type": "JointModel",
+            "kwargs": {
+              "continuum": {
+                "$type": "AnchoredPolynomialModel",
+                "kwargs": {
+                  "anchor": {
+                    "$call": "continuum_anchor",
+                    "args": [],
+                    "kwargs": {
+                      "order": 2
+                    }
+                  },
+                  "degree": 8,
+                  "compactification": 4.0
+                }
+              },
+              "artifacts": {
+                "$call": "cutoff_model",
+                "args": [],
+                "kwargs": {
+                  "coupling_powers": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5
+                  ],
+                  "time_powers": [
+                    1,
+                    2
+                  ],
+                  "log_powers": [
+                    2,
+                    3,
+                    4
+                  ],
+                  "shape_powers": [
+                    0,
+                    1,
+                    2
+                  ],
+                  "reference_time": 16.0,
+                  "shape_decay": 4.0,
+                  "prior_widths": null,
+                  "anomalous_dimension": 0.0
+                }
+              }
+            }
+          },
+          "regions": [
+            {
+              "$type": "JointRegion",
+              "kwargs": {
+                "name": "massive",
+                "bare_couplings": [
+                  0.915,
+                  null
+                ],
+                "exclude_couplings": [],
+                "model": null
+              }
+            }
+          ],
+          "covariance": {
+            "$type": "UncorrelatedFit",
+            "kwargs": {}
+          },
+          "times": [
+            32.0,
+            20000.0
+          ],
+          "flow_times": null,
+          "flows": null,
+          "observables": null,
+          "fit": {
+            "$type": "InterpolationFitOptions",
+            "kwargs": {
+              "coupling_errors": true,
+              "maximum_evaluations": 2000,
+              "tolerance": 1e-10
+            }
+          },
+          "maximum_covariance_points": 6000,
+          "common_continuum": false,
+          "time_measure": null,
+          "prediction_range": null,
+          "range_selection": null,
+          "degree_selection": null,
+          "abscissa": null,
+          "common_times": true
+        }
+      }
+    ],
+    "near_092_64": [
+      {
+        "when": {
+          "phase": "massive"
+        },
+        "settings": {
+          "model": {
+            "$type": "JointModel",
+            "kwargs": {
+              "continuum": {
+                "$type": "AnchoredPolynomialModel",
+                "kwargs": {
+                  "anchor": {
+                    "$call": "continuum_anchor",
+                    "args": [],
+                    "kwargs": {
+                      "order": 2
+                    }
+                  },
+                  "degree": 8,
+                  "compactification": 4.0
+                }
+              },
+              "artifacts": {
+                "$call": "cutoff_model",
+                "args": [],
+                "kwargs": {
+                  "coupling_powers": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5
+                  ],
+                  "time_powers": [
+                    1,
+                    2
+                  ],
+                  "log_powers": [
+                    2,
+                    3,
+                    4
+                  ],
+                  "shape_powers": [
+                    0,
+                    1,
+                    2
+                  ],
+                  "reference_time": 16.0,
+                  "shape_decay": 4.0,
+                  "prior_widths": null,
+                  "anomalous_dimension": 0.0
+                }
+              }
+            }
+          },
+          "regions": [
+            {
+              "$type": "JointRegion",
+              "kwargs": {
+                "name": "massive",
+                "bare_couplings": [
+                  0.915,
+                  null
+                ],
+                "exclude_couplings": [],
+                "model": null
+              }
+            }
+          ],
+          "covariance": {
+            "$type": "UncorrelatedFit",
+            "kwargs": {}
+          },
+          "times": [
+            64.0,
+            20000.0
+          ],
+          "flow_times": null,
+          "flows": null,
+          "observables": null,
+          "fit": {
+            "$type": "InterpolationFitOptions",
+            "kwargs": {
+              "coupling_errors": true,
+              "maximum_evaluations": 2000,
+              "tolerance": 1e-10
+            }
+          },
+          "maximum_covariance_points": 6000,
+          "common_continuum": false,
+          "time_measure": null,
+          "prediction_range": null,
+          "range_selection": null,
+          "degree_selection": null,
+          "abscissa": null,
+          "common_times": true
+        }
+      }
+    ],
+    "near_091_256": [
+      {
+        "when": {
+          "phase": "massive"
+        },
+        "settings": {
+          "model": {
+            "$type": "JointModel",
+            "kwargs": {
+              "continuum": {
+                "$type": "AnchoredPolynomialModel",
+                "kwargs": {
+                  "anchor": {
+                    "$call": "continuum_anchor",
+                    "args": [],
+                    "kwargs": {
+                      "order": 2
+                    }
+                  },
+                  "degree": 8,
+                  "compactification": 4.0
+                }
+              },
+              "artifacts": {
+                "$call": "cutoff_model",
+                "args": [],
+                "kwargs": {
+                  "coupling_powers": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5
+                  ],
+                  "time_powers": [
+                    1,
+                    2
+                  ],
+                  "log_powers": [
+                    2,
+                    3,
+                    4
+                  ],
+                  "shape_powers": [
+                    0,
+                    1,
+                    2
+                  ],
+                  "reference_time": 16.0,
+                  "shape_decay": 4.0,
+                  "prior_widths": null,
+                  "anomalous_dimension": 0.0
+                }
+              }
+            }
+          },
+          "regions": [
+            {
+              "$type": "JointRegion",
+              "kwargs": {
+                "name": "massive",
+                "bare_couplings": [
+                  0.905,
+                  null
+                ],
+                "exclude_couplings": [],
+                "model": null
+              }
+            }
+          ],
+          "covariance": {
+            "$type": "UncorrelatedFit",
+            "kwargs": {}
+          },
+          "times": [
+            256.0,
+            20000.0
+          ],
+          "flow_times": null,
+          "flows": null,
+          "observables": null,
+          "fit": {
+            "$type": "InterpolationFitOptions",
+            "kwargs": {
+              "coupling_errors": true,
+              "maximum_evaluations": 2000,
+              "tolerance": 1e-10
+            }
+          },
+          "maximum_covariance_points": 6000,
+          "common_continuum": false,
+          "time_measure": null,
+          "prediction_range": null,
+          "range_selection": null,
+          "degree_selection": null,
+          "abscissa": null,
+          "common_times": true
+        }
+      }
+    ],
+    "near_091_512": [
+      {
+        "when": {
+          "phase": "massive"
+        },
+        "settings": {
+          "model": {
+            "$type": "JointModel",
+            "kwargs": {
+              "continuum": {
+                "$type": "AnchoredPolynomialModel",
+                "kwargs": {
+                  "anchor": {
+                    "$call": "continuum_anchor",
+                    "args": [],
+                    "kwargs": {
+                      "order": 2
+                    }
+                  },
+                  "degree": 8,
+                  "compactification": 4.0
+                }
+              },
+              "artifacts": {
+                "$call": "cutoff_model",
+                "args": [],
+                "kwargs": {
+                  "coupling_powers": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5
+                  ],
+                  "time_powers": [
+                    1,
+                    2
+                  ],
+                  "log_powers": [
+                    2,
+                    3,
+                    4
+                  ],
+                  "shape_powers": [
+                    0,
+                    1,
+                    2
+                  ],
+                  "reference_time": 16.0,
+                  "shape_decay": 4.0,
+                  "prior_widths": null,
+                  "anomalous_dimension": 0.0
+                }
+              }
+            }
+          },
+          "regions": [
+            {
+              "$type": "JointRegion",
+              "kwargs": {
+                "name": "massive",
+                "bare_couplings": [
+                  0.905,
+                  null
+                ],
+                "exclude_couplings": [],
+                "model": null
+              }
+            }
+          ],
+          "covariance": {
+            "$type": "UncorrelatedFit",
+            "kwargs": {}
+          },
+          "times": [
+            512.0,
+            20000.0
+          ],
+          "flow_times": null,
+          "flows": null,
+          "observables": null,
+          "fit": {
+            "$type": "InterpolationFitOptions",
+            "kwargs": {
+              "coupling_errors": true,
+              "maximum_evaluations": 2000,
+              "tolerance": 1e-10
+            }
+          },
+          "maximum_covariance_points": 6000,
+          "common_continuum": false,
+          "time_measure": null,
+          "prediction_range": null,
+          "range_selection": null,
+          "degree_selection": null,
+          "abscissa": null,
+          "common_times": true
+        }
+      }
+    ],
+    "near_091_64": [
+      {
+        "when": {
+          "phase": "massive"
+        },
+        "settings": {
+          "model": {
+            "$type": "JointModel",
+            "kwargs": {
+              "continuum": {
+                "$type": "AnchoredPolynomialModel",
+                "kwargs": {
+                  "anchor": {
+                    "$call": "continuum_anchor",
+                    "args": [],
+                    "kwargs": {
+                      "order": 2
+                    }
+                  },
+                  "degree": 8,
+                  "compactification": 4.0
+                }
+              },
+              "artifacts": {
+                "$call": "cutoff_model",
+                "args": [],
+                "kwargs": {
+                  "coupling_powers": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5
+                  ],
+                  "time_powers": [
+                    1,
+                    2
+                  ],
+                  "log_powers": [
+                    2,
+                    3,
+                    4
+                  ],
+                  "shape_powers": [
+                    0,
+                    1,
+                    2
+                  ],
+                  "reference_time": 16.0,
+                  "shape_decay": 4.0,
+                  "prior_widths": null,
+                  "anomalous_dimension": 0.0
+                }
+              }
+            }
+          },
+          "regions": [
+            {
+              "$type": "JointRegion",
+              "kwargs": {
+                "name": "massive",
+                "bare_couplings": [
+                  0.905,
+                  null
+                ],
+                "exclude_couplings": [],
+                "model": null
+              }
+            }
+          ],
+          "covariance": {
+            "$type": "UncorrelatedFit",
+            "kwargs": {}
+          },
+          "times": [
+            64.0,
+            20000.0
+          ],
+          "flow_times": null,
+          "flows": null,
+          "observables": null,
+          "fit": {
+            "$type": "InterpolationFitOptions",
+            "kwargs": {
+              "coupling_errors": true,
+              "maximum_evaluations": 2000,
+              "tolerance": 1e-10
+            }
+          },
+          "maximum_covariance_points": 6000,
+          "common_continuum": false,
+          "time_measure": null,
+          "prediction_range": null,
+          "range_selection": null,
+          "degree_selection": null,
+          "abscissa": null,
+          "common_times": true
+        }
+      }
+    ]
+  }
+}

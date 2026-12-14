@@ -1,0 +1,11 @@
+The one-loop stage adapts the HIP kernel declaration pragmas, shared-memory
+syntax, launch arguments and runtime bindings of Hippo 0.14.0 by Andrew
+Brower (monofuel/hippo), revision fb44097a2890a9fe929315a84b81547f42890392.
+Upstream source and license:
+https://github.com/monofuel/hippo/tree/fb44097a2890a9fe929315a84b81547f42890392
+HIPPO-LICENSE.txt
+
+The toolkit's gfrg_hip.nim provides a HIP-only subset that returns native
+status codes across its C ABI. The worker modules implement the toolkit's
+FP64 finite-volume calculations and manage their HIP streams, FFT plans
+and device buffers. Nim generates C++ for hipcc at build time.

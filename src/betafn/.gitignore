@@ -1,0 +1,63 @@
+# Private working notebooks: all current and future local notebook variants.
+*.ipynb
+.ipynb_checkpoints/
+
+# Personal notes, literature, presentation material and generated TeX documents.
+# Top-level scope deliberately preserves bundled third-party notices/assets.
+/*.pdf
+/*.tex
+/*.aux
+/*.fdb_latexmk
+/*.fls
+/*.log
+/*.out
+/*.toc
+/*_MEMO.md
+/*_NOTES.md
+/notes/
+/documentation/
+/recovered_codex_chats/
+/presentation_review/
+/presentation_figures/
+
+# Private collaborator/data projections and independent working analysis.
+/physical_point_projection/
+/physical_point_alpha/
+/Share/
+/*.zip
+
+# All generated production results, scans, caches and working copies.
+/fit[0-9]*/
+/nf0_*/
+/nf4_*/
+/hybrid_*/
+/plots*/
+/notebook_run_records/
+/chiral_scale_checkpoints/
+/normalization_cache/
+/tmp/
+
+# Private blinding material and credential/connection files.
+*.blind
+*.blind.*
+*.blind-*
+/production-blind-share/
+production-blind-share.zip
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+*.credentials.json
+
+# Native libraries are built per host; source and license notices stay public.
+_analysis_engine/stages/one_loop/_gfrg_oneloop*.dylib
+_analysis_engine/stages/one_loop/_gfrg_oneloop*.so
+_analysis_engine/stages/one_loop/_gfrg_oneloop*.dll
+
+# General source documentation, Python modules/tests, and required coefficient
+# JSON/NPZ tables under _analysis_engine remain eligible for version control.

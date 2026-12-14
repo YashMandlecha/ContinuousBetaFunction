@@ -148,6 +148,7 @@ class PipelineMixin:
             dataset,
             path=str(config.data_path),
             correction=config.correction,
+            one_loop_options=config.one_loop_options,
             combine=config.combine,
             mnt=config.process_window[0],
             mxt=config.process_window[1],

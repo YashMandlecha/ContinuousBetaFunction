@@ -55,6 +55,8 @@ class SetupBetaFunction:
         self._binsize = 1
         self._window = FlowWindow()
         self._process_config = ProcessConfig()
+        self._one_loop_processor = None
+        self.normalization_evidence = {}
 
         self.data: dict = {}
         self.avg_data: dict = {}
@@ -272,6 +274,11 @@ class SetupBetaFunction:
                     flow_times, observable, volume,
                     gauge_action=self.gauge_action,
                 )
+            case "one-loop-normalization" | "finite-volume-one-loop-normalization":
+                raise BetaFunctionException(
+                    "The one-loop divisor depends on bare coupling and sea mass; "
+                    "apply it through process_data before differentiating the coupling"
+                )
             case _:
                 return _numpy.array([0.0 for _ in flow_times])
 
@@ -280,17 +287,33 @@ class SetupBetaFunction:
         return self._coupling_norm * flow_times * flow_times / correction
 
     def get_g2GF_betaGF_and_Q(self, data, data_ref, flow, volume, coupling, mass):
-        _ = coupling, mass
         flow_times = _numpy.array([float(ft) for ft in self._flow_times(data_ref[flow])])
         processed = {key: value[:] if isinstance(value, list) else value for key, value in data.items()}
         # combine was already applied to raw MC data in _precombine_rearranged before
         # averaging, so the combined observable is already in processed with correct
         # covariances.  The TLN correction below is therefore applied after combining.
-        result = {
-            "_".join(["g2", obs[-1]]): self._norm(flow_times, volume, flow, obs[-1]) * processed[flow][obs]
-            for obs in processed[flow]
-            if obs.startswith("E") and obs[-1] in self.os
-        }
+        if self._process_config.correction in (
+            'one-loop-normalization', 'finite-volume-one-loop-normalization',
+        ):
+            if self._one_loop_processor is None:
+                raise BetaFunctionException('Configure one-loop normalization through process_data first')
+            operators = tuple(obs[-1] for obs in processed[flow]
+                              if obs.startswith('E') and obs[-1] in self.os)
+            channels = self._one_loop_processor.apply(
+                tuple(processed[flow]['E' + op] for op in operators), flow_times,
+                coupling=coupling, volume=volume, mass=mass,
+                flow=flow, operators=operators,
+            )
+            result = {'g2_' + op: _numpy.asarray(values, dtype=object)
+                      for op, (values, evidence) in zip(operators, channels, strict=True)}
+            for op, (_, evidence) in zip(operators, channels, strict=True):
+                self.normalization_evidence[coupling, volume, mass, flow, op] = evidence
+        else:
+            result = {
+                "_".join(["g2", obs[-1]]): self._norm(flow_times, volume, flow, obs[-1]) * processed[flow][obs]
+                for obs in processed[flow]
+                if obs.startswith("E") and obs[-1] in self.os
+            }
         for obs_key in list(result.keys()):
             result["_".join(["beta", obs_key[-1]])] = self._dxdlogt(result[obs_key], flow_times)
             result[obs_key] = result[obs_key][2:-2]
@@ -314,6 +337,8 @@ class SetupBetaFunction:
         self.covariance_estimator_diagnostics = {}
         self._last_bartlett_diagnostics = None
         self.skipped_ensembles = {}
+        self._one_loop_processor = None
+        self.normalization_evidence = {}
 
     def _renew_gvar_environment(self) -> None:
         """Retire the previous gvar covariance environment and open a fresh one."""
@@ -479,6 +504,7 @@ class SetupBetaFunction:
         lugsail_r: float = 2.0,
         lugsail_c: float = 0.5,
         spectral_psd_adjust: bool = True,
+        one_loop_options: dict | None = None,
     ):
         """Load and preprocess all ensembles into the analysis-ready avg_data structure.
 
@@ -488,6 +514,15 @@ class SetupBetaFunction:
         Results are cached within the Python session so repeated calls with the
         same geometry are fast.  No pre-computed ``.tln`` files are required.
         """
+        one_loop_processor = None
+        if correction in ('one-loop-normalization', 'finite-volume-one-loop-normalization'):
+            from .one_loop_processing import OneLoopProcessor
+            one_loop_processor = OneLoopProcessor(
+                self.nc, self.nf, self.gauge_action, combine or {}, one_loop_options or {},
+            )
+            one_loop_processor.validate_entries(data, tuple(self.os))
+        elif one_loop_options is not None:
+            raise BetaFunctionException('one_loop_options requires one-loop-normalization correction')
         if covariance_estimator is None:
             covariance_estimator = "gamma" if use_gamma_method else "standard"
         covariance_estimator = covariance_estimator.lower().replace("_", "-")
@@ -545,6 +580,7 @@ class SetupBetaFunction:
             mnt=mnt, mxt=mxt, mnQ=mnQ, mxQ=mxQ,
         )
         self._reset_processed_data()
+        self._one_loop_processor = one_loop_processor
 
         for coupling, volumes in data.items():
             self.data[coupling], self.avg_data[coupling] = {}, {}

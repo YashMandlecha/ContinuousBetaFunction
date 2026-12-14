@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parent
 SEARCH_ROOTS = (ROOT, ROOT.parent)
 DATA_ROOT = Path("/Users/yaman/Contbetafn/data/New Four")
 ANALYSIS_ROOT = Path("/Volumes/T7/ContinuousBetaFunction/app_plots")
+PROCESSING_DIAGNOSTICS = ROOT.parent / "nf4_prepared_data" / "bartlett_covariance_diagnostics.csv"
 REFERENCE_FIT2_ORDER = ANALYSIS_ROOT / "fit2" / "order_5_nopriors"
 ANALYSIS_FIT_NAMES = tuple(f"fit{number}" for number in range(1, 13))
 ANALYSIS_ORDER_DIRECTORIES = {
@@ -1009,7 +1010,7 @@ def find_summary_csvs() -> list[str]:
 
 DISPLAYED_BETAS = {7.0, 7.125, 7.25, 7.5, 8.0, 8.5, 9.0, 9.5, 10.0,
                    11.0, 12.0, 14.0, 16.0, 18.0, 20.0}
-DISPLAYED_SPATIAL_EXTENTS = {20, 24, 32, 40, 48}
+DISPLAYED_SPATIAL_EXTENTS = {20, 24, 32, 40, 48, 64}
 ENSEMBLE_FILE_PATTERN = re.compile(
     r"^(?P<beta>[^_]+)_l(?P<L>\d+)l\d+l\d+t(?P<T>\d+)_"
     r"(?P<mass>[^_]+)_wilson\.bin$"
@@ -1021,6 +1022,38 @@ def data_inventory_fingerprint() -> tuple[tuple[str, int, int], ...]:
         return ()
     return tuple((path.name, path.stat().st_mtime_ns, path.stat().st_size)
                  for path in sorted(DATA_ROOT.glob("*_wilson.bin")))
+
+
+def processing_diagnostics_fingerprint() -> tuple[int, int] | None:
+    if not PROCESSING_DIAGNOSTICS.is_file():
+        return None
+    status = PROCESSING_DIAGNOSTICS.stat()
+    return status.st_mtime_ns, status.st_size
+
+
+@st.cache_data(show_spinner=False)
+def processing_diagnostics_frame(fingerprint: tuple[int, int] | None) -> pd.DataFrame:
+    if fingerprint is None:
+        return pd.DataFrame()
+    diagnostics = pd.read_csv(PROCESSING_DIAGNOSTICS)
+    required = {"coupling", "volume", "mass", "n_configurations",
+                "tau_int_median", "tau_int_max", "estimator", "bandwidth"}
+    if not required.issubset(diagnostics):
+        raise ValueError("Processing diagnostics lack required ensemble or autocorrelation columns")
+    volume = diagnostics["volume"].str.extract(
+        r"^l(?P<L>\d+)l\d+l\d+t(?P<T>\d+)$"
+    )
+    if volume.isna().any().any():
+        raise ValueError("Processing diagnostics contain an unrecognized volume")
+    diagnostics = diagnostics.assign(
+        beta_b=diagnostics["coupling"].str.replace("p", ".", regex=False).astype(float),
+        volume=volume["L"] + "³×" + volume["T"],
+        mass=diagnostics["mass"].str.replace("p", ".", regex=False).astype(float),
+    )
+    key = ["beta_b", "volume", "mass", "n_configurations"]
+    if diagnostics.duplicated(key).any():
+        raise ValueError("Processing diagnostics contain duplicate ensemble records")
+    return diagnostics
 
 
 @st.cache_data(show_spinner="Scanning updated ensemble data…")
@@ -1047,38 +1080,178 @@ def ensemble_statistics_frame(
             raise ValueError(f"Inconsistent observable histories in {path.name}")
         rows.append({
             "beta_b": beta,
+            "spatial_extent": spatial_extent,
             "volume": f"{spatial_extent}³×{int(match.group('T'))}",
             "mass": float(match.group("mass").replace("p", ".")),
             "flow": "wilson",
             "configurations": configurations,
         })
     columns = ("beta_b", "volume", "mass", "flow", "configurations")
-    return pd.DataFrame(rows, columns=columns).sort_values(
-        ["beta_b", "volume", "mass"], kind="stable", ignore_index=True
-    )
+    frame = pd.DataFrame(rows)
+    if frame.empty:
+        return pd.DataFrame(columns=columns)
+    return frame.sort_values(
+        ["spatial_extent", "beta_b", "mass"],
+        ascending=[False, False, True],
+        kind="stable",
+        ignore_index=True,
+    ).loc[:, columns]
+
+
+def ensemble_statistics_text_report(
+        details: pd.DataFrame, summary: pd.DataFrame) -> str:
+    """Render the dashboard data and complete saved diagnostics as readable text."""
+    columns = list(summary.columns)
+
+    def format_summary(value: object, column: str) -> str:
+        if pd.isna(value):
+            return "—"
+        if isinstance(value, bool):
+            return "yes" if value else "no"
+        if column in ("τ_int median", "τ_int maximum"):
+            return f"{value:.2f}"
+        if column in ("N_eff median", "N_eff minimum"):
+            return f"{value:.1f}"
+        if isinstance(value, (float, int)):
+            return f"{value:g}"
+        return str(value)
+
+    formatted = summary.copy()
+    for column in columns:
+        formatted[column] = formatted[column].map(
+            lambda value, name=column: format_summary(value, name)
+        )
+
+    covered = int(details["tau_int_median"].notna().sum())
+    lines = [
+        "NF4 ensemble data and autocorrelation summary",
+        "=" * 48,
+        f"Ensembles: {len(details)}; configurations: "
+        f"{int(details['configurations'].sum()):,}; "
+        f"ensembles with saved covariance diagnostics: {covered}.",
+        "Raw data: New Four Wilson-flow ensemble files.",
+        "Covariance diagnostics: nf4_prepared_data/bartlett_covariance_diagnostics.csv.",
+        "",
+        "τ_int is measured in saved-configuration intervals for each observable.",
+        "N_eff ≈ N/(2τ_int) is an observable-level estimate, not the effective",
+        "sample size of the full correlated fit. The minimum uses the largest τ_int.",
+        "A dash means that no matching processed diagnostic is available.",
+        "",
+        "SUMMARY TABLE",
+        "-------------",
+        formatted.to_string(index=False),
+        "",
+        "COMPLETE SAVED PROCESSING DIAGNOSTICS",
+        "-------------------------------------",
+    ]
+    raw_columns = {"beta_b", "volume", "mass", "flow", "configurations"}
+    for _, row in details.iterrows():
+        lines.extend((
+            "",
+            f"β_b={row['beta_b']:g}  volume={row['volume']}  "
+            f"mass={row['mass']:g}  flow={row['flow']}  "
+            f"configurations={int(row['configurations'])}",
+        ))
+        if pd.isna(row["tau_int_median"]):
+            lines.append("  No matching saved covariance diagnostics.")
+            continue
+        for name in details.columns:
+            if name in raw_columns:
+                continue
+            value = row[name]
+            if pd.isna(value):
+                rendered = "—"
+            elif isinstance(value, bool):
+                rendered = "yes" if value else "no"
+            else:
+                rendered = str(value)
+            lines.append(f"  {name:34} {rendered}")
+    return "\n".join(lines) + "\n"
 
 
 def render_summary_tab() -> None:
     st.markdown("### Data summary table")
-    st.markdown("Available Wilson-flow ensembles and their configuration counts.")
+    st.markdown("Wilson-flow ensembles, configuration counts, and measured autocorrelation diagnostics.")
     if st.button("Rescan ensemble data", key="summary_rescan"):
         ensemble_statistics_frame.clear()
+        processing_diagnostics_frame.clear()
         rerun_app()
     ensemble_frame = ensemble_statistics_frame(data_inventory_fingerprint())
     if ensemble_frame.empty:
         st.info("No nonempty Wilson-flow ensemble files were found.")
         return
-    display_frame = ensemble_frame.rename(columns={
-        "beta_b": "β_b", "volume": "Volume", "mass": "Mass",
-        "flow": "Flow", "configurations": "Configurations",
-    })
-    table_html = display_frame.to_html(
-        index=False, classes="ensemble-table", border=0,
-        formatters={"β_b": lambda value: f"{value:g}",
-                    "Mass": lambda value: f"{value:g}"},
+    diagnostics = processing_diagnostics_frame(processing_diagnostics_fingerprint())
+    display_frame = ensemble_frame.copy()
+    if not diagnostics.empty:
+        joined = diagnostics.drop(columns="coupling").rename(
+            columns={"n_configurations": "configurations"}
+        )
+        display_frame = display_frame.merge(
+            joined, on=["beta_b", "volume", "mass", "configurations"],
+            how="left", validate="one_to_one",
+        )
+    else:
+        for column in ("estimator", "n_observables", "bandwidth_method",
+                       "bandwidth", "tau_int_median", "tau_int_max",
+                       "psd_adjusted"):
+            display_frame[column] = pd.NA
+    display_frame["N_eff median"] = (
+        display_frame["configurations"]
+        / (2 * pd.to_numeric(display_frame["tau_int_median"], errors="coerce"))
     )
-    st.markdown(f'<div class="ensemble-table-wrap">{table_html}</div>',
-                unsafe_allow_html=True)
+    display_frame["N_eff minimum"] = (
+        display_frame["configurations"]
+        / (2 * pd.to_numeric(display_frame["tau_int_max"], errors="coerce"))
+    )
+    core = display_frame.rename(columns={
+        "beta_b": "β_b", "volume": "Volume", "mass": "Mass", "flow": "Flow",
+        "configurations": "Configurations", "estimator": "Covariance",
+        "n_observables": "Observables", "bandwidth_method": "Bandwidth rule",
+        "bandwidth": "Lag bandwidth", "tau_int_median": "τ_int median",
+        "tau_int_max": "τ_int maximum", "psd_adjusted": "PSD adjusted",
+    })
+    core_columns = ["β_b", "Volume", "Mass", "Configurations", "Covariance",
+                    "Observables", "Bandwidth rule", "Lag bandwidth",
+                    "τ_int median", "τ_int maximum",
+                    "N_eff median", "N_eff minimum", "PSD adjusted"]
+    st.dataframe(
+        core[core_columns], hide_index=True, width="stretch",
+        column_config={
+            "β_b": st.column_config.NumberColumn(format="%.3f"),
+            "Mass": st.column_config.NumberColumn(format="%.4f"),
+            "τ_int median": st.column_config.NumberColumn(format="%.2f"),
+            "τ_int maximum": st.column_config.NumberColumn(format="%.2f"),
+            "N_eff median": st.column_config.NumberColumn(format="%.1f"),
+            "N_eff minimum": st.column_config.NumberColumn(format="%.1f"),
+        },
+    )
+    covered = int(display_frame["tau_int_median"].notna().sum())
+    st.caption(
+        f"Lugsail Bartlett diagnostics match {covered} of {len(ensemble_frame)} ensembles. "
+        "The bandwidth-selection rule is recorded for each ensemble. τ_int is a separate "
+        "per-observable autocorrelation diagnostic, in saved-configuration intervals; "
+        "the table shows its median and maximum across measured components. "
+        "N_eff ≈ N/(2τ_int) gives corresponding observable-level estimates, "
+        "not the effective sample size of the full correlated fit. "
+        "Blank entries have no matching saved processing diagnostics."
+    )
+    st.download_button(
+        "Download data and diagnostics (TXT)",
+        ensemble_statistics_text_report(display_frame, core[core_columns]),
+        file_name="ensemble_covariance_diagnostics.txt",
+        mime="text/plain; charset=utf-8",
+    )
+    if covered:
+        with st.expander("Complete covariance processing diagnostics"):
+            st.markdown(
+                "Source: nf4_prepared_data/bartlett_covariance_diagnostics.csv. "
+                "The full saved record includes bandwidth-selection settings, lugsail "
+                "parameters, covariance spectrum and positive-semidefinite adjustment, "
+                "and comparisons with vanilla Bartlett, overlapping batch means, "
+                "and nearby bandwidths. Autocorrelation lags count saved configurations, "
+                "not gradient-flow-time points."
+            )
+            st.dataframe(display_frame, hide_index=True, width="stretch")
     st.caption(
         f"{len(ensemble_frame)} ensembles and "
         f"{int(ensemble_frame['configurations'].sum()):,} configurations."

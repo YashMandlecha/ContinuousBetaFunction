@@ -1,0 +1,29 @@
+Python and Nim interoperability in GradientFlowRGToolkit
+
+The toolkit loads Nim shared libraries through ctypes.CDLL and declares C
+signatures with ctypes. The native procedures use Nim's cdecl, exportc and
+dynlib pragmas. Stage adapters use NumPy's ndarray.ctypes and
+numpy.ctypeslib.ndpointer to pass and check array buffers.
+
+The toolkit loader and stage adapters come from the earlier one-loop ctypes
+implementation. Its source is preserved, for example, in release 2367cc84,
+gfrgtoolkit/stages/one_loop/_native.py. That implementation uses the C ABI
+directly. This package has no NimPy dependency or vendored NimPy module.
+
+Runtime APIs and upstream credits
+
+* ctypes is part of CPython, distributed by the Python Software Foundation.
+  https://docs.python.org/3/library/ctypes.html
+  https://docs.python.org/3/license.html
+  CPython supplies its own foreign-function call machinery, which on the
+  tested Linux installation uses libffi (the libffi contributors).
+  https://github.com/libffi/libffi
+* NumPy is provided by the NumPy developers under the BSD 3-Clause license.
+  https://numpy.org/doc/stable/reference/routines.ctypeslib.html
+  https://numpy.org/doc/stable/license.html
+* Nim's compiler and runtime are by Andreas Rumpf and the Nim contributors.
+  The pinned Nim 2.2.12 distribution's MIT license is in NIM-LICENSE.txt.
+  https://github.com/nim-lang/Nim/tree/v2.2.12
+* The GPU declarations and launch interface adapt Andrew Brower's Hippo.
+  HIPPO-NOTICE.txt identifies the upstream revision and adaptation.
+  HIPPO-LICENSE.txt reproduces its MIT license.

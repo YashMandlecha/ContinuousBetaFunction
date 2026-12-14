@@ -1,0 +1,2215 @@
+{
+  "schema": 1,
+  "profiles": {
+    "main": [
+      {
+        "when": {
+          "phase": null,
+          "n": {
+            "gt": 2
+          }
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": [
+                2,
+                4
+              ],
+              "logs": []
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 2,
+              "damping": null,
+              "length": null,
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": null,
+          "n": 2.0
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": [
+                2,
+                4
+              ],
+              "logs": [
+                2
+              ]
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 1,
+              "damping": "massive-torus",
+              "length": {
+                "$ref": "length_law"
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": null,
+          "n": {
+            "lt": 2
+          },
+          "field": "spin",
+          "ordered_above_critical": false
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": {
+                "$ref": "finite_volume_powers"
+              },
+              "logs": []
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 1,
+              "damping": "massive-torus",
+              "length": {
+                "$ref": "length_law"
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": {
+                "$type": "SharedCoefficients",
+                "kwargs": {
+                  "degree": 3,
+                  "bare_couplings": [
+                    {
+                      "$mul": [
+                        {
+                          "$ref": "critical_weight"
+                        },
+                        1.000001
+                      ]
+                    },
+                    null
+                  ]
+                }
+              }
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": null,
+          "n": {
+            "lt": 2
+          },
+          "field": "spin",
+          "ordered_above_critical": true
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": {
+                "$ref": "finite_volume_powers"
+              },
+              "logs": []
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 1,
+              "damping": "massive-torus",
+              "length": {
+                "$ref": "length_law"
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": null,
+          "n": {
+            "lt": 2
+          },
+          "field": "potts"
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": {
+                "$ref": "finite_volume_powers"
+              },
+              "logs": []
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 1,
+              "damping": "massive-torus",
+              "length": {
+                "$ref": "length_law"
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "massive",
+          "n": {
+            "gt": 2
+          }
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": [
+                2,
+                4
+              ],
+              "logs": []
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 2,
+              "damping": null,
+              "length": null,
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "massive",
+          "n": 2.0
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": [
+                2,
+                4
+              ],
+              "logs": [
+                2
+              ]
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 1,
+              "damping": "massive-torus",
+              "length": {
+                "$ref": "length_law"
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "massive",
+          "n": {
+            "lt": 2
+          },
+          "field": "spin",
+          "ordered_above_critical": false
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": {
+                "$ref": "finite_volume_powers"
+              },
+              "logs": []
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 1,
+              "damping": "massive-torus",
+              "length": {
+                "$ref": "length_law"
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": {
+                "$type": "SharedCoefficients",
+                "kwargs": {
+                  "degree": 3,
+                  "bare_couplings": [
+                    {
+                      "$mul": [
+                        {
+                          "$ref": "critical_weight"
+                        },
+                        1.000001
+                      ]
+                    },
+                    null
+                  ]
+                }
+              }
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "massive",
+          "n": {
+            "lt": 2
+          },
+          "field": "spin",
+          "ordered_above_critical": true
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": {
+                "$ref": "finite_volume_powers"
+              },
+              "logs": []
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 1,
+              "damping": "massive-torus",
+              "length": {
+                "$ref": "length_law"
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "massive",
+          "n": {
+            "lt": 2
+          },
+          "field": "potts"
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": {
+                "$ref": "finite_volume_powers"
+              },
+              "logs": []
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 1,
+              "damping": "massive-torus",
+              "length": {
+                "$ref": "length_law"
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "between",
+          "n": {
+            "gt": 2
+          }
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": [
+                2,
+                4
+              ],
+              "logs": []
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 2,
+              "damping": null,
+              "length": null,
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "between",
+          "n": 2.0
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": [
+                2,
+                4
+              ],
+              "logs": [
+                2
+              ]
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 1,
+              "damping": "massive-torus",
+              "length": {
+                "$ref": "length_law"
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "between",
+          "n": {
+            "lt": 2
+          },
+          "field": "spin",
+          "ordered_above_critical": false
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": {
+                "$ref": "finite_volume_powers"
+              },
+              "logs": []
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 1,
+              "damping": "massive-torus",
+              "length": {
+                "$ref": "length_law"
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": {
+                "$type": "SharedCoefficients",
+                "kwargs": {
+                  "degree": 3,
+                  "bare_couplings": [
+                    {
+                      "$mul": [
+                        {
+                          "$ref": "critical_weight"
+                        },
+                        1.000001
+                      ]
+                    },
+                    null
+                  ]
+                }
+              }
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "between",
+          "n": {
+            "lt": 2
+          },
+          "field": "spin",
+          "ordered_above_critical": true
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": {
+                "$ref": "finite_volume_powers"
+              },
+              "logs": []
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 1,
+              "damping": "massive-torus",
+              "length": {
+                "$ref": "length_law"
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "between",
+          "n": {
+            "lt": 2
+          },
+          "field": "potts"
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": {
+                "$ref": "finite_volume_powers"
+              },
+              "logs": []
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 1,
+              "damping": "massive-torus",
+              "length": {
+                "$ref": "length_law"
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "dense",
+          "n": {
+            "gt": 2
+          }
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": [
+                2,
+                4
+              ],
+              "logs": []
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 2,
+              "damping": null,
+              "length": null,
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "dense",
+          "n": 2.0
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": [
+                2,
+                4
+              ],
+              "logs": [
+                2
+              ]
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 1,
+              "damping": "massive-torus",
+              "length": {
+                "$ref": "length_law"
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "dense",
+          "n": {
+            "lt": 2
+          },
+          "field": "spin",
+          "ordered_above_critical": false
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": {
+                "$ref": "finite_volume_powers"
+              },
+              "logs": []
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 1,
+              "damping": "massive-torus",
+              "length": {
+                "$ref": "length_law"
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": {
+                "$type": "SharedCoefficients",
+                "kwargs": {
+                  "degree": 3,
+                  "bare_couplings": [
+                    {
+                      "$mul": [
+                        {
+                          "$ref": "critical_weight"
+                        },
+                        1.000001
+                      ]
+                    },
+                    null
+                  ]
+                }
+              }
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "dense",
+          "n": {
+            "lt": 2
+          },
+          "field": "spin",
+          "ordered_above_critical": true
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": {
+                "$ref": "finite_volume_powers"
+              },
+              "logs": []
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 1,
+              "damping": "massive-torus",
+              "length": {
+                "$ref": "length_law"
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "dense",
+          "n": {
+            "lt": 2
+          },
+          "field": "potts"
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": {
+                "$ref": "finite_volume_powers"
+              },
+              "logs": []
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 1,
+              "damping": "massive-torus",
+              "length": {
+                "$ref": "length_law"
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "ordered",
+          "n": {
+            "gt": 2
+          }
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": [
+                2,
+                4
+              ],
+              "logs": []
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 2,
+              "damping": null,
+              "length": null,
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "ordered",
+          "n": 2.0
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": [
+                2,
+                4
+              ],
+              "logs": [
+                2
+              ]
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 1,
+              "damping": "massive-torus",
+              "length": {
+                "$ref": "length_law"
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "ordered",
+          "n": {
+            "lt": 2
+          },
+          "field": "spin",
+          "ordered_above_critical": false
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": {
+                "$ref": "finite_volume_powers"
+              },
+              "logs": []
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 1,
+              "damping": "massive-torus",
+              "length": {
+                "$ref": "length_law"
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": {
+                "$type": "SharedCoefficients",
+                "kwargs": {
+                  "degree": 3,
+                  "bare_couplings": [
+                    {
+                      "$mul": [
+                        {
+                          "$ref": "critical_weight"
+                        },
+                        1.000001
+                      ]
+                    },
+                    null
+                  ]
+                }
+              }
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "ordered",
+          "n": {
+            "lt": 2
+          },
+          "field": "spin",
+          "ordered_above_critical": true
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": {
+                "$ref": "finite_volume_powers"
+              },
+              "logs": []
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 1,
+              "damping": "massive-torus",
+              "length": {
+                "$ref": "length_law"
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "ordered",
+          "n": {
+            "lt": 2
+          },
+          "field": "potts"
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": {
+                "$ref": "finite_volume_powers"
+              },
+              "logs": []
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 1,
+              "damping": "massive-torus",
+              "length": {
+                "$ref": "length_law"
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "critical",
+          "n": {
+            "gt": 2
+          }
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": [
+                2,
+                4
+              ],
+              "logs": []
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 2,
+              "damping": null,
+              "length": null,
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "critical",
+          "n": 2.0
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": [
+                2,
+                4
+              ],
+              "logs": [
+                2
+              ]
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 1,
+              "damping": "massive-torus",
+              "length": {
+                "$ref": "length_law"
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "critical",
+          "n": {
+            "lt": 2
+          },
+          "field": "spin",
+          "ordered_above_critical": false
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": {
+                "$ref": "finite_volume_powers"
+              },
+              "logs": []
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 1,
+              "damping": "massive-torus",
+              "length": {
+                "$ref": "length_law"
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": {
+                "$type": "SharedCoefficients",
+                "kwargs": {
+                  "degree": 3,
+                  "bare_couplings": [
+                    {
+                      "$mul": [
+                        {
+                          "$ref": "critical_weight"
+                        },
+                        1.000001
+                      ]
+                    },
+                    null
+                  ]
+                }
+              }
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "critical",
+          "n": {
+            "lt": 2
+          },
+          "field": "spin",
+          "ordered_above_critical": true
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": {
+                "$ref": "finite_volume_powers"
+              },
+              "logs": []
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 1,
+              "damping": "massive-torus",
+              "length": {
+                "$ref": "length_law"
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "critical",
+          "n": {
+            "lt": 2
+          },
+          "field": "potts"
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": {
+                "$ref": "finite_volume_powers"
+              },
+              "logs": []
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 1,
+              "damping": "massive-torus",
+              "length": {
+                "$ref": "length_law"
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "walking",
+          "n": {
+            "gt": 2
+          }
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": [
+                2,
+                4
+              ],
+              "logs": []
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 2,
+              "damping": null,
+              "length": null,
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "walking",
+          "n": 2.0
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": [
+                2,
+                4
+              ],
+              "logs": [
+                2
+              ]
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 1,
+              "damping": "massive-torus",
+              "length": {
+                "$ref": "length_law"
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "walking",
+          "n": {
+            "lt": 2
+          },
+          "field": "spin",
+          "ordered_above_critical": false
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": {
+                "$ref": "finite_volume_powers"
+              },
+              "logs": []
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 1,
+              "damping": "massive-torus",
+              "length": {
+                "$ref": "length_law"
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": {
+                "$type": "SharedCoefficients",
+                "kwargs": {
+                  "degree": 3,
+                  "bare_couplings": [
+                    {
+                      "$mul": [
+                        {
+                          "$ref": "critical_weight"
+                        },
+                        1.000001
+                      ]
+                    },
+                    null
+                  ]
+                }
+              }
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "walking",
+          "n": {
+            "lt": 2
+          },
+          "field": "spin",
+          "ordered_above_critical": true
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": {
+                "$ref": "finite_volume_powers"
+              },
+              "logs": []
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 1,
+              "damping": "massive-torus",
+              "length": {
+                "$ref": "length_law"
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "walking",
+          "n": {
+            "lt": 2
+          },
+          "field": "potts"
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": {
+                "$ref": "finite_volume_powers"
+              },
+              "logs": []
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 1,
+              "damping": "massive-torus",
+              "length": {
+                "$ref": "length_law"
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "first_branch",
+          "n": {
+            "gt": 2
+          }
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": [
+                2,
+                4
+              ],
+              "logs": []
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 2,
+              "damping": null,
+              "length": null,
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "first_branch",
+          "n": 2.0
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": [
+                2,
+                4
+              ],
+              "logs": [
+                2
+              ]
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 1,
+              "damping": "massive-torus",
+              "length": {
+                "$ref": "length_law"
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "first_branch",
+          "n": {
+            "lt": 2
+          },
+          "field": "spin",
+          "ordered_above_critical": false
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": {
+                "$ref": "finite_volume_powers"
+              },
+              "logs": []
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 1,
+              "damping": "massive-torus",
+              "length": {
+                "$ref": "length_law"
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": {
+                "$type": "SharedCoefficients",
+                "kwargs": {
+                  "degree": 3,
+                  "bare_couplings": [
+                    {
+                      "$mul": [
+                        {
+                          "$ref": "critical_weight"
+                        },
+                        1.000001
+                      ]
+                    },
+                    null
+                  ]
+                }
+              }
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "first_branch",
+          "n": {
+            "lt": 2
+          },
+          "field": "spin",
+          "ordered_above_critical": true
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": {
+                "$ref": "finite_volume_powers"
+              },
+              "logs": []
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 1,
+              "damping": "massive-torus",
+              "length": {
+                "$ref": "length_law"
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      },
+      {
+        "when": {
+          "phase": "first_branch",
+          "n": {
+            "lt": 2
+          },
+          "field": "potts"
+        },
+        "settings": {
+          "model": {
+            "$type": "PowerTermsModel",
+            "kwargs": {
+              "plain": {
+                "$ref": "finite_volume_powers"
+              },
+              "logs": []
+            }
+          },
+          "times": [
+            8.0,
+            2100.0
+          ],
+          "volumes": null,
+          "exclude": [],
+          "derivative": {
+            "$type": "FlowDerivative",
+            "kwargs": {
+              "stencil_size": 5,
+              "degree": null
+            }
+          },
+          "quality_threshold": 0.05,
+          "pooling": null,
+          "slope_model": null,
+          "beta_order": "after-volume",
+          "joint": {
+            "$type": "JointVolumeFit",
+            "kwargs": {
+              "degree": 1,
+              "damping": "massive-torus",
+              "length": {
+                "$ref": "length_law"
+              },
+              "smearing_max": 0.1,
+              "minimum_volumes": 2,
+              "largest_damping_argument": 8.0,
+              "shared": null
+            }
+          },
+          "display": "both"
+        }
+      }
+    ]
+  }
+}

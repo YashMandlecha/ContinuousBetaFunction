@@ -2047,95 +2047,15 @@ for window in WINDOWS:
 progress_done('continuum extrapolation diagnostic plots')
 
 progress_start('blinded Lambda analysis')
-from betafn.blinding import add_blinded_watermark, blind_lambda_estimate
-from betafn.weak_coupling import constrained_smooth_match, lambda_parameter_from_smooth_beta
-
-central = hybrid_results[(CENTRAL_WINDOW, 'correlated')]
-hybrid_lambda_rows = []
-for operator in OBSERVABLES:
-    continuum_average = central.averages[operator]
-    x = central.model_variance_by_choice[operator]['g2']
-    beta = continuum_average.prediction
-    if x[-1] < G2_T0 - 1e-10:
-        raise RuntimeError(
-            f'{operator}: continuum curve does not reach g^2(t0)'
-        )
-    ratio = beta / x**2
-    smooth = constrained_smooth_match(
-        x, ratio, pt_over_g4,
-        match_window=(max(float(x[0]), .9), 1.2),
-        correction_powers=(3, 4),
-    )
-    estimate = lambda_parameter_from_smooth_beta(
-        x, ratio, smooth, bf.perturbative_beta_function,
-        reference_g2=G2_T0,
-    )
-    lambda_gf = estimate['lambda_gf_over_mu']
-
-    within_beta = np.asarray(gv.gvar(
-        continuum_average.mean,
-        continuum_average.within_covariance,
-    ), dtype=object)
-    within_smooth = constrained_smooth_match(
-        x, within_beta / x**2, pt_over_g4,
-        match_window=(max(float(x[0]), .9), 1.2),
-        correction_powers=(3, 4),
-    )
-    within_estimate = lambda_parameter_from_smooth_beta(
-        x, within_beta / x**2, within_smooth,
-        bf.perturbative_beta_function, reference_g2=G2_T0,
-    )['lambda_gf_over_mu']
-    within_lambda_variance = float(gv.sdev(within_estimate) ** 2)
-    total_lambda_variance = float(gv.sdev(lambda_gf) ** 2)
-    between_lambda_variance = max(
-        total_lambda_variance - within_lambda_variance, 0.0
-    )
-    report = {
-        'lambda_gf_over_mu': {
-            'central': float(gv.mean(lambda_gf)),
-            'plus_sigma': float(gv.mean(lambda_gf) + gv.sdev(lambda_gf)),
-            'minus_sigma': float(gv.mean(lambda_gf) - gv.sdev(lambda_gf)),
-        },
-        'lambda_msbar_over_mu': {},
-        'lambda_msbar_over_lambda_gf': float(bf.perturbative_beta_function.lambda_msbar_over_lambda_gf),
-    }
-    report['lambda_msbar_over_mu'] = {
-        label: report['lambda_msbar_over_lambda_gf'] * value
-        for label, value in report['lambda_gf_over_mu'].items()
-    }
-    blinded = blind_lambda_estimate(report)
-    values = blinded['lambda_gf_over_mu']
-    hybrid_lambda_rows.append({
-        'operator': operator, 'operator_label': OP_LABELS[operator],
-        'g2_reference': G2_T0, 'lambda_values_blinded': True,
-        'sqrt8t0_lambda_GF_central': values['central'],
-        'sqrt8t0_lambda_GF_low': min(values['plus_sigma'], values['minus_sigma']),
-        'sqrt8t0_lambda_GF_high': max(values['plus_sigma'], values['minus_sigma']),
-        'within_model_variance': within_lambda_variance,
-        'between_model_variance': between_lambda_variance,
-    })
-
-hybrid_lambda_table = pd.DataFrame(hybrid_lambda_rows)
-hybrid_lambda_table.to_csv(HYBRID_OUTPUT_ROOT / 'hybrid_bma_lambda_blinded.csv', index=False)
-fig, ax = plt.subplots(figsize=(8, 5.5))
-for index, row in hybrid_lambda_table.iterrows():
-    center = row.sqrt8t0_lambda_GF_central
-    ax.errorbar(
-        index, center,
-        yerr=[[center-row.sqrt8t0_lambda_GF_low], [row.sqrt8t0_lambda_GF_high-center]],
-        fmt='o', capsize=4, color=OP_COLORS[row.operator], label=row.operator_label,
-    )
-ax.set_xticks(range(len(hybrid_lambda_table)), hybrid_lambda_table.operator_label)
-ax.set_ylabel(r'$\sqrt{8t_0}\,\Lambda_{\rm GF}$')
-ax.set_title('BLINDED hybrid-BMA result')
-add_blinded_watermark(fig)
-fig.tight_layout()
-base = HYBRID_OUTPUT_ROOT / 'hybrid_bma_lambda_blinded'
-fig.savefig(base.with_suffix('.pdf'), bbox_inches='tight')
-fig.savefig(base.with_suffix('.png'), dpi=300, bbox_inches='tight')
-plt.show(); plt.close(fig)
+from betafn.lambda_analysis import write_hybrid_lambda_outputs
+hybrid_lambda_table, hybrid_lambda_results = write_hybrid_lambda_outputs(
+    hybrid_results, bf.perturbative_beta_function, HYBRID_OUTPUT_ROOT,
+    OBSERVABLES, OP_LABELS, OP_COLORS, reference_g2=G2_T0,
+    match_window=(0.9, 1.2), correction_powers=(3, 4),
+    integration_points=801, relative_tolerance=1e-5,
+    show_msbar=False, show=False, central_window=CENTRAL_WINDOW,
+)
 print(hybrid_lambda_table)
-
 progress_done('blinded Lambda analysis')
 
 progress_start('optional hybrid thinning study')

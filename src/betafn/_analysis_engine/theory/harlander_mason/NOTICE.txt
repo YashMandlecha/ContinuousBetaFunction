@@ -1,0 +1,15 @@
+DataFile.py is the original ancillary file by Robert V. Harlander and
+Robert H. Mason for “Quark-mass effects in gradient-flow observables through
+next-to-next-to-leading order in QCD”, arXiv:2512.19613v1 (22 December 2025).
+
+Paper and ancillary listing: https://arxiv.org/abs/2512.19613v1
+Original file: https://arxiv.org/src/2512.19613v1/anc/DataFile.py
+License of the arXiv submission: Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+
+GradientFlowRGToolkit distributes the original file under the name
+massive_flow_coefficients.py, with its contents unchanged. The numerical
+tables and their definitions are the authors' work. The toolkit reads the
+energy arrays as numeric literals and implements its own interpolation.
+
+SHA-256: edcddcd22c8c5550a8e825822a8319ad713a13ed2542035b4407de4047e771f1

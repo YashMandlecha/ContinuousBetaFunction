@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "defaults": {
+    "style": {
+      "panel_size": [
+        6.4,
+        4.2
+      ],
+      "label_size": 16,
+      "tick_size": 13,
+      "offset_size": 13,
+      "legend_size": 12,
+      "grid": false,
+      "usetex": false,
+      "line_width": 1.6,
+      "band_alpha": 0.2
+    },
+    "legend": true,
+    "plot_settings": {
+      "uncertainty": "band",
+      "error_every": 1,
+      "perturbative_loops": null,
+      "perturbative_range": null,
+      "pooling": null
+    }
+  },
+  "variants": [
+    {
+      "match": {
+        "phase": "critical"
+      },
+      "options": {}
+    }
+  ]
+}

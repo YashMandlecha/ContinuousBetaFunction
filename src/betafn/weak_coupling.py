@@ -126,6 +126,7 @@ def constrained_smooth_match(
     match_window=(0.8, 1.2),
     correction_powers=(3, 4),
     svdcut=1e-10,
+    preserve_source_covariance=False,
 ):
     """Correlated, perturbatively constrained smooth weak-coupling match.
 
@@ -188,6 +189,24 @@ def constrained_smooth_match(
         maxit=10000,
     )
     parameters = {name: fit.p[name] for name in parameter_names}
+    if preserve_source_covariance:
+        # The model is linear in its coefficients. Use the regularized
+        # covariance only for fit weights, and propagate the original sources.
+        # SVD regulation must not silently add independent sampling noise.
+        design = np.column_stack([fit_x**power for power in powers])
+        weighting = np.asarray(gv.evalcov(fit.y), dtype=float)
+        eigenvalues, eigenvectors = np.linalg.eigh(weighting)
+        if np.any(eigenvalues <= 0.0):
+            raise ValueError("UV weighting covariance must be positive definite")
+        whitening = (eigenvectors / np.sqrt(eigenvalues)).T
+        scale = np.linalg.norm(whitening @ design, axis=0)
+        matrix = (whitening @ design) / scale
+        if np.linalg.matrix_rank(matrix) != len(powers):
+            raise ValueError("UV correction coefficients are not identifiable")
+        gain = np.linalg.lstsq(matrix, whitening, rcond=None)[0] / scale[:, None]
+        shifted = fit_y - np.asarray(pt_over_g4(fit_x, 3), dtype=float)
+        fitted = gain @ shifted
+        parameters = dict(zip(parameter_names, fitted))
 
     def weak_ratio_curve(points):
         return np.asarray(fit_function(points, parameters), dtype=object)
@@ -205,6 +224,7 @@ def constrained_smooth_match(
         "dof": int(fit.dof),
         "Q": float(fit.Q),
         "svdcut": float(svdcut),
+        "preserve_source_covariance": bool(preserve_source_covariance),
         "continuum_g2": fit_x,
         "continuum_ratio": fit_y,
         "weak_ratio_curve": weak_ratio_curve,

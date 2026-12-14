@@ -505,11 +505,26 @@ def bartlett_spectral_covariance(
     psd_relative_change = 0.0
     raw_covariance = long_run / n_configurations
     raw_eigenvalues = _numpy.linalg.eigvalsh(raw_covariance)
-    if _numpy.any(_numpy.diag(raw_covariance) <= 0.0):
+    positive_diagonal = _numpy.all(_numpy.diag(raw_covariance) > 0.0)
+    correlation_indefinite = False
+    correlation_has_negative_modes = False
+    if positive_diagonal:
+        # Covariance entries have observable-dependent units and can be much
+        # smaller than one. An absolute floor of 1 in the eigenvalue tolerance
+        # allowed invalid small covariances to bypass the requested PSD repair.
+        scales = _numpy.sqrt(_numpy.diag(raw_covariance))
+        correlation = raw_covariance / scales[:, None] / scales[None, :]
+        correlation = 0.5 * (correlation + correlation.T)
+        correlation_eigenvalues = _numpy.linalg.eigvalsh(correlation)
+        roundoff = (64 * n_observables * _numpy.finfo(float).eps
+                    * max(float(_numpy.max(_numpy.abs(correlation_eigenvalues))), 1.0))
+        correlation_indefinite = correlation_eigenvalues[0] < -roundoff
+        correlation_has_negative_modes = correlation_eigenvalues[0] < 0.0
+    if not positive_diagonal:
         long_run = vanilla_long_run
         fallback_reason = "nonpositive lugsail diagonal; reverted to vanilla Bartlett"
         estimator = "bartlett-fallback"
-    elif raw_eigenvalues[0] < -max(float(raw_eigenvalues[-1]), 1.0) * 1e-12:
+    elif correlation_indefinite or (psd_adjust and correlation_has_negative_modes):
         if not psd_adjust:
             raise ValueError(
                 "lugsail covariance is indefinite; enable psd_adjust or use vanilla Bartlett"

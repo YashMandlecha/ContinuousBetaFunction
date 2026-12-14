@@ -30,3 +30,36 @@ build/
 *~
 .idea/
 .vscode/
+
+# Local working analysis review
+/src/betafn/TOOLKIT_COMPARISON_REVIEW.tex
+
+# Source-sharing privacy: raw/private inputs and personal work are never release files.
+/data/
+/hpcc_outputs/
+/app_plots/
+/tmp/
+/notes/
+/private/
+/analysis_comparison.*
+/correction_report.*
+
+# Production blinding, credential bundles and connection secrets anywhere in the tree.
+*.blind
+*.blind.*
+*.blind-*
+production-blind-share/
+production-blind-share.zip
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+*.credentials.json
+
+# Private notebook-generation/maintenance helpers embed working notebook content.
+/tools/

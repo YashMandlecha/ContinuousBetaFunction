@@ -1,0 +1,83 @@
+{
+  "schema": 1,
+  "defaults": {
+    "style": {
+      "panel_size": [
+        6.4,
+        4.2
+      ],
+      "label_size": 16,
+      "tick_size": 13,
+      "offset_size": 13,
+      "legend_size": 12,
+      "grid": false,
+      "usetex": false,
+      "line_width": 1.6,
+      "band_alpha": 0.2
+    },
+    "legend": true,
+    "plot_settings": {
+      "max_times": 3,
+      "thin": true,
+      "max_points": 18,
+      "show_data": true,
+      "show_continuum": true,
+      "perturbative_loops": [
+        1,
+        2,
+        3
+      ],
+      "perturbative_range": null,
+      "mixture_probability": null,
+      "expansion_range": null,
+      "show_finite_spacing": true,
+      "continuum_labels": null,
+      "text_corner": null,
+      "flow_arrows": null
+    }
+  },
+  "variants": [
+    {
+      "match": {
+        "phase": "massive"
+      },
+      "options": {}
+    },
+    {
+      "match": {
+        "phase": "between"
+      },
+      "options": {}
+    },
+    {
+      "match": {
+        "phase": "dense"
+      },
+      "options": {}
+    },
+    {
+      "match": {
+        "phase": "ordered"
+      },
+      "options": {}
+    },
+    {
+      "match": {
+        "phase": "critical"
+      },
+      "options": {}
+    },
+    {
+      "match": {
+        "phase": "walking"
+      },
+      "options": {}
+    },
+    {
+      "match": {
+        "phase": "first_branch"
+      },
+      "options": {}
+    }
+  ]
+}
