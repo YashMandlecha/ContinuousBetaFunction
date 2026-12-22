@@ -193,10 +193,23 @@ class CompactifiedPolynomialModel:
     one_loop_side: int | None = None
     log_squared: float | None = None
     ultraviolet_crossing: bool = False
+    # b3^GF/(16 pi²)^4 (theory.four_loop_gf), required by and only used with
+    # matching_loops=4. Carried by the model, not by the three-coefficient
+    # theory tuple, so stored fits and the Lambda stage keep their inputs.
+    four_loop_coefficient: float | None = None
 
     def __post_init__(self) -> None:
         if self.theory_adapted:
             self._validate_theory_adapted()
+        if self.matching_loops == 4 and self.theory_adapted:
+            raise ConfigurationError('four matched loops are available for the gauge-theory family only')
+        if (self.matching_loops == 4) != (self.four_loop_coefficient is not None):
+            raise ConfigurationError('matching_loops=4 requires four_loop_coefficient, and only it uses one')
+        if self.four_loop_coefficient is not None:
+            value = self.four_loop_coefficient
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not np.isfinite(value):
+                raise ConfigurationError('four_loop_coefficient must be a finite number')
+            object.__setattr__(self, 'four_loop_coefficient', float(value))
         if not isinstance(self.positive_four_loop,bool) or not isinstance(self.empirical_bayes_decay,bool):
             raise ConfigurationError('positive_four_loop and empirical_bayes_decay must be bool')
         if self.positive_four_loop and (self.matching_loops!=3 or self.free_basis!='power'
@@ -208,7 +221,7 @@ class CompactifiedPolynomialModel:
         if self.free_basis=='chebyshev' and (self.prior_width is not None or self.empirical_bayes
                 or self.prior_basis!='w' or self.taylor_width is not None):
             raise ConfigurationError('Chebyshev coordinates currently require flat priors')
-        for name, minimum, maximum in (('degree', 1, None), ('matching_loops', 1, 3), ('strong_power', 0, 2)):
+        for name, minimum, maximum in (('degree', 1, None), ('matching_loops', 1, 4), ('strong_power', 0, 2)):
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, int) or value < minimum or (maximum is not None and value > maximum):
                 raise ConfigurationError(f'{name} must be an integer in [{minimum}, {maximum if maximum is not None else "inf"}]')
@@ -390,8 +403,15 @@ class CompactifiedPolynomialModel:
     def prior_parameter_count(self) -> int:
         return self.degree+1-(self.matching_loops if self.prior_start is None else self.prior_start)
 
+    def matching_series(self, theory) -> tuple[float, ...]:
+        """The perturbative Taylor coefficients of -beta/u^2 that are matched exactly."""
+        series = tuple(float(b) for b in theory[:3])
+        if self.matching_loops == 4:
+            series = (*series, self.four_loop_coefficient)
+        return series[:self.matching_loops]
+
     def fixed_coefficients(self, theory: tuple[float, float, float]) -> np.ndarray:
-        return _fixed(self.pole_scale, self.envelope, self.matching_loops, tuple(float(b) for b in theory))
+        return _fixed(self.pole_scale, self.envelope, self.matching_loops, self.matching_series(theory))
 
     def coefficients(self, theory: tuple[float, float, float], parameters: np.ndarray) -> np.ndarray:
         parameters = np.asarray(parameters)
@@ -510,22 +530,23 @@ class CompactifiedPolynomialModel:
         unlike subtracting the perturbative terms numerically this is finite at zero.
         """
         self._gauge_only('the third remainder')
-        if self.matching_loops!=3:
-            raise ValueError('third remainder requires three exactly matched loops')
+        if self.matching_loops<3:
+            raise ValueError('third remainder requires at least three exactly matched loops')
         x=np.asarray(x,dtype=float);w=self.coordinate(x)
         fixed=self.fixed_coefficients(theory)
         t2=self._second_quotient(fixed,float(theory[1])*self.pole_scale)
         quotient=-np.convolve([1.,-1.],t2)[1:]
         baseline=(1-w)*np.polynomial.polynomial.polyval(w,quotient)/self.pole_scale**3
-        return baseline-(1-w)**(self.envelope+3)*self._free(w,parameters)/self.pole_scale**3
+        # Free part -u²(1-w)^q w^L P(w) divided by u⁵ = (c w/(1-w))³ u².
+        return baseline-(1-w)**(self.envelope+3)*w**(self.matching_loops-3)*self._free(w,parameters)/self.pole_scale**3
 
     def third_gradient(self,x):
-        if self.matching_loops!=3:
-            raise ValueError('third remainder requires three exactly matched loops')
+        if self.matching_loops<3:
+            raise ValueError('third remainder requires at least three exactly matched loops')
         w=self.coordinate(np.asarray(x,dtype=float).ravel())
         basis=(np.polynomial.chebyshev.chebvander(2*w-1,self.parameter_count-1).T if self.free_basis=='chebyshev'
                else np.asarray([w**i for i in range(self.parameter_count)]))
-        return -basis*(1-w)**(self.envelope+3)/self.pole_scale**3
+        return -basis*(1-w)**(self.envelope+3)*w**(self.matching_loops-3)/self.pole_scale**3
 
     # -- theory-adapted options (module docstring); inactive at their defaults ---------------
     @property

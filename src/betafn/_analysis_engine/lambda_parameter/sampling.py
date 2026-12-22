@@ -70,8 +70,8 @@ class PureGaugeUVSampling:
             raise LambdaError('unblinded sampled UV continuation is restricted to nf=0 model curves')
         source.theory.require_gradient_flow()
         model=source.model;theory=source.theory
-        if model.matching_loops!=3 or model.free_basis!='power':
-            raise LambdaError('sampled UV continuation currently requires three exact loops in power coordinates')
+        if model.matching_loops<3 or model.free_basis!='power':
+            raise LambdaError('sampled UV continuation currently requires at least three exact loops in power coordinates')
         p=np.asarray(parameters,float)
         if p.ndim!=2 or p.shape[1]!=model.parameter_count or not len(p) or not np.isfinite(p).all():
             raise LambdaError('expected finite continuum-parameter samples with shape (draws, coefficients)')

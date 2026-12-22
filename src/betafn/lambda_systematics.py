@@ -113,12 +113,17 @@ def _missing_iv(bf,times,flow,operators,couplings):
     return missing
 
 
-def prepare_scan_data(bf,plan,*,time_spacing,flow,operators,couplings,verbosity=1):
+def prepare_scan_data(bf,plan,*,time_spacing,flow,operators,couplings,verbosity=1,iv_error_scaling='inherit'):
     """Isolate stage containers; retain the ORIGINAL GVars and raw histories.
 
     Extend only linear mass/volume fits when IV support is too narrow. The main
     notebook bf, its synthetic massless rows and all central fit stores survive.
+    ``iv_error_scaling='inherit'`` applies the SAME IV Birge policy as the
+    central bf (so scan cases and the central fit use one error treatment).
     """
+    if iv_error_scaling=='inherit':
+        meta=getattr(getattr(bf,'infinite_volume',None),'metadata',None) or {}
+        iv_error_scaling=(meta.get('error_scaling') or {}).get('policy')
     times=required_times(plan,time_spacing)
     if not _missing_iv(bf,times,flow,operators,couplings):
         print('[systematics preparation] existing linear mass/IV support reused',flush=True)
@@ -146,7 +151,8 @@ def prepare_scan_data(bf,plan,*,time_spacing,flow,operators,couplings,verbosity=
     print(f'[systematics preparation] linear mass and IV fits on [{lower:g},{upper:g}]; '
           'raw processing/covariance reused; central bf preserved',flush=True)
     scan.ch_xtrp(mnt=lower,mxt=upper,exclude=deepcopy(getattr(bf,'_ch_exclude',None)),v=verbosity)
-    scan.iv_xtrp(mnt=lower,mxt=upper,exclude=deepcopy(getattr(bf,'_iv_exclude',None)),v=verbosity)
+    scan.iv_xtrp(mnt=lower,mxt=upper,exclude=deepcopy(getattr(bf,'_iv_exclude',None)),v=verbosity,
+                 error_scaling=iv_error_scaling)
     missing=_missing_iv(scan,times,flow,operators,couplings)
     if missing:raise ValueError(f'Incomplete linear preparation for requested scan: {missing[:4]}')
     return scan
@@ -274,7 +280,7 @@ def run_lambda_scan(bf,gf,plan,base_options,output_root,*,flow,operators,couplin
                     reference_g2=8*np.pi**2/5,tolerance=1e-8,target_g2=(1.,3.,6.,10.,15.),
                     limits=None,plot_groups=PLOT_GROUPS,workers=None,show=False,stop_on_error=False,
                     preparation_label='TLN; linear mass and 1/V; lugsail covariance',run_label=None,
-                    t0_audit=None,selection_record=None,blind=None):
+                    t0_audit=None,selection_record=None,blind=None,birge_second_pass=False):
     """Run on explicit invocation only; write a status/manifest after every case.
 
     Completed cases are not silently reused across datasets. Every execution
@@ -294,7 +300,10 @@ def run_lambda_scan(bf,gf,plan,base_options,output_root,*,flow,operators,couplin
                   preparation_label=preparation_label,lambda_blinded=True,
                   blind_id=None if blind is None else blind.identity,
                   selection_record=selection_record,
-                  cases_parallel=1,workers_per_case=workers or base_options.get('workers',1))
+                  cases_parallel=1,workers_per_case=workers or base_options.get('workers',1),
+                  joint_birge_second_pass=bool(birge_second_pass),
+                  iv_error_scaling=((getattr(getattr(bf,'infinite_volume',None),'metadata',None) or {})
+                                    .get('error_scaling') or {}).get('policy'))
     _json(root/'scan_configuration.json',settings)
     if t0_audit is not None:t0_audit.to_csv(root/'t0_support_audit.csv',index=False)
     from .systematics_preparation_plots import write_preparation_outputs
@@ -316,7 +325,8 @@ def run_lambda_scan(bf,gf,plan,base_options,output_root,*,flow,operators,couplin
         try:
             configuration=make_joint_configuration(gf,windows=(case['window'],),flow=flow,
                                                    operators=operators,**options)
-            result=run_joint_analysis(bf,gf,configuration,flow=flow,operators=operators,couplings=couplings)
+            result=run_joint_analysis(bf,gf,configuration,flow=flow,operators=operators,couplings=couplings,
+                                      birge_second_pass=birge_second_pass)
             print(f'[Lambda scan {number}/{len(plan)}] fit complete; saving diagnostics and integrating',flush=True)
             values=write_case_outputs(bf,result,gf,case,options,directory,flow=flow,operators=operators,
                 reference_g2=reference_g2,tolerance=tolerance,target_g2=target_g2,limits=limits or {},

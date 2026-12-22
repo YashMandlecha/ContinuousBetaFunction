@@ -60,11 +60,14 @@ def record(values) -> dict:
     if examples:
         zero = 0 * examples[0]
         values = np.array([x if isinstance(x, gv.GVar) else x + zero for x in values.flat]).reshape(values.shape)
-        covariance = np.asarray(gv.evalcov(values)).tolist()
+        covariance = np.asarray(gv.evalcov(values))
     else:
-        covariance = np.zeros(values.shape + values.shape).tolist()
-    return dict(mean=gv.mean(values).tolist(), sdev=gv.sdev(values).tolist(),
-                covariance=covariance)
+        covariance = np.zeros(values.shape + values.shape)
+    # evalcov already evaluated every required variance. Do not traverse the
+    # same upstream store again for sdev; all cross-covariances remain present.
+    sd=np.sqrt(np.diag(covariance.reshape(values.size,values.size))).reshape(values.shape)
+    return dict(mean=gv.mean(values).tolist(), sdev=sd.tolist(),
+                covariance=covariance.tolist())
 
 
 @lru_cache(None)

@@ -65,6 +65,13 @@ class SetupBetaFunction:
         self.covariance_estimator_diagnostics: dict[EnsembleKey, dict[str, object]] = {}
         self._active_covariance_estimator = "standard"
         self._last_bartlett_diagnostics = None
+        self.resampling_evidence = {}
+        self._autocorrelation_options = {}
+        self.history_audits = {}
+        self._history_layouts = {}
+        self._active_history_layout = None
+        self.autocorrelation_calibration = None
+        self.autocorrelation_pooling = None
         self.skipped_ensembles: dict[EnsembleKey, str] = {}
 
         self.log = BetaFunctionLog(logfn)
@@ -139,11 +146,16 @@ class SetupBetaFunction:
         if "flow_times" not in raw_data or not raw_data["flow_times"]:
             raise EmptyEnsembleError(f"{file_path.name} contains no flow-time grid (empty measurement file)")
         apply_filter = self._apply_topological_filter(raw_data)
+        from .processing.history import audit_history
+        first = next((raw_data[k][0] for k in ('Ep','Es','Ec','Q') if k in raw_data), ())
+        audit, layout = audit_history(raw_data, file_path, len(first), self._autocorrelation_options)
+        self.history_audits[file_path.name] = audit
+        self._history_layouts[file_path.name] = layout
         return {
             "_".join([observable, flow_time]): apply_filter(raw_data[observable][index])
             for index, flow_time in enumerate(raw_data["flow_times"])
             for observable in raw_data
-            if observable != "flow_times" and self._window.includes_time(flow_time)
+            if observable in ('Ep','Es','Ec','Q') and self._window.includes_time(flow_time)
         }
 
     def _rearrange(self, data: dict):
@@ -188,9 +200,14 @@ class SetupBetaFunction:
             lugsail_r=lugsail_r,
             lugsail_c=lugsail_c,
             psd_adjust=psd_adjust,
+            layout=self._active_history_layout,
+            relative_tolerance=self._autocorrelation_options.get('relative_tolerance', .2),
             return_diagnostics=True,
         )
         self._last_bartlett_diagnostics = diagnostics
+        if (self._autocorrelation_options.get('autocorrelation_policy', 'record') == 'raise'
+                and diagnostics.autocorrelation_status != 'bandwidth-stable'):
+            raise BetaFunctionException('Unresolved Lugsail/Bartlett bandwidth or covariance; inspect diagnostics')
         return result
 
     def _undorearrange(self, data: dict, flows: list[str], data_ref: dict):
@@ -336,6 +353,10 @@ class SetupBetaFunction:
         self._ensemble_stats = {}
         self.covariance_estimator_diagnostics = {}
         self._last_bartlett_diagnostics = None
+        self.history_audits = {}
+        self._history_layouts = {}
+        self.autocorrelation_calibration = None
+        self.autocorrelation_pooling = None
         self.skipped_ensembles = {}
         self._one_loop_processor = None
         self.normalization_evidence = {}
@@ -456,6 +477,12 @@ class SetupBetaFunction:
                 print("skipped (empty data file)\n" + 25 * "-.")
             return
         self._record_ensemble_statistics(ensemble, raw_by_flow)
+        layouts = [self._history_layouts.get(self._ensemble_file_path(path,ensemble.coupling,
+                   ensemble.volume,ensemble.mass,flow).name) for flow in flows]
+        if any(layout != layouts[0] for layout in layouts):
+            raise BetaFunctionException('Flow channels have different configuration/replica identities')
+        self._active_history_layout = layouts[0]
+        self._active_ensemble_identity = (ensemble.coupling, ensemble.volume, ensemble.mass)
         rearranged = self._rearrange(raw_by_flow)
         rearranged = self._precombine_rearranged(rearranged)   # combine before averaging
         self.data[ensemble.coupling][ensemble.volume][ensemble.mass] = self._build_unaveraged_output(flows, raw_by_flow, rearranged)
@@ -464,8 +491,12 @@ class SetupBetaFunction:
             ensemble, flows, raw_by_flow, hooks, rearranged,
         )
         if self._last_bartlett_diagnostics is not None:
+            audits = [self.history_audits.get(self._ensemble_file_path(path,ensemble.coupling,
+                      ensemble.volume,ensemble.mass,flow).name,{}) for flow in flows]
             self.covariance_estimator_diagnostics[ensemble] = {
                 **self._last_bartlett_diagnostics.as_dict(),
+                'history_status': 'conditional' if any(not a or a.get('unresolved') for a in audits) else 'verified-layout-and-declared-cut',
+                'history_unresolved': '; '.join(sorted({issue for a in audits for issue in a.get('unresolved',())})),
             }
         if verbosity >= 1:
             print("dt =", self._stop_timer(), "(secs)\n" + 25 * "-.")
@@ -504,6 +535,8 @@ class SetupBetaFunction:
         lugsail_r: float = 2.0,
         lugsail_c: float = 0.5,
         spectral_psd_adjust: bool = True,
+        autocorrelation_options: dict | None = None,
+        history_resampling: dict | None = None,
         one_loop_options: dict | None = None,
     ):
         """Load and preprocess all ensembles into the analysis-ready avg_data structure.
@@ -526,9 +559,9 @@ class SetupBetaFunction:
         if covariance_estimator is None:
             covariance_estimator = "gamma" if use_gamma_method else "standard"
         covariance_estimator = covariance_estimator.lower().replace("_", "-")
-        if covariance_estimator not in ("standard", "gamma", "bartlett", "lugsail"):
+        if covariance_estimator not in ("standard", "gamma", "bartlett", "lugsail", "bartlett-factor", "slow-bartlett"):
             raise BetaFunctionException(
-                "covariance_estimator must be 'standard', 'gamma', 'bartlett', or 'lugsail'"
+                "Supported covariance estimators: standard, gamma, bartlett, lugsail, bartlett-factor, slow-bartlett"
             )
         if use_gamma_method and covariance_estimator != "gamma":
             raise BetaFunctionException(
@@ -541,8 +574,48 @@ class SetupBetaFunction:
                 "spectral covariance estimator"
             )
         self._active_covariance_estimator = covariance_estimator
+        from .processing.resampling import validate_resampling
+        history_resampling = validate_resampling(history_resampling)
+        if history_resampling is not None and covariance_estimator not in ('bartlett','lugsail','bartlett-factor'):
+            raise BetaFunctionException('Paired resampling currently supports Bartlett and Lugsail estimators')
+        slow_method = None
+        from .processing.robust import validate_options
+        options = validate_options(autocorrelation_options)
+        if (any(options.get(k) not in (None,'none') for k in ('marginal_lugsail','covariance_uncertainty','minimum_lag_tau_multiple',
+                                                               'full_lugsail','autocorrelation_pooling'))
+                and covariance_estimator not in ('bartlett-factor','slow-bartlett')):
+            raise BetaFunctionException('marginal_lugsail / full_lugsail / covariance_uncertainty / minimum_lag_tau_multiple / '
+                                        'autocorrelation_pooling are implemented for the bartlett-factor estimator')
+        if options.get('autocorrelation_pooling','none') != 'none' and options.get('covariance_uncertainty','none') != 'fixed-b':
+            raise BetaFunctionException("autocorrelation_pooling needs covariance_uncertainty='fixed-b' (it replaces kappa)")
+        if bartlett_bandwidth_method == 'politis' and covariance_estimator != 'bartlett-factor':
+            raise BetaFunctionException("bartlett_bandwidth_method='politis' is implemented for bartlett-factor")
+        if covariance_estimator in ('bartlett-factor','slow-bartlett','bartlett','lugsail'):
+            if self._binsize != 1:
+                raise BetaFunctionException('Factor spectral estimation requires binsize=1; do not double-correct binned histories')
+            if _numpy.isfinite(mnQ) or _numpy.isfinite(mxQ):
+                raise BetaFunctionException('Topological row filtering changes MC gaps; supply an explicitly audited selected history instead')
 
-        if covariance_estimator == "gamma" and average_data is None:
+        if covariance_estimator in ('bartlett-factor','slow-bartlett') and average_data is None:
+            from .processing.robust import factor_average
+            def _factor_average(d, process=None):
+                estimates, diagnostics = factor_average(d, method=slow_method,
+                    bandwidth=bartlett_bandwidth, bandwidth_method=bartlett_bandwidth_method,
+                    max_fraction=bartlett_max_fraction,window_factor=bartlett_window_factor,
+                    relative_tolerance=options.get('relative_tolerance',.2),
+                    layout=self._active_history_layout,
+                    marginal_lugsail=options.get('marginal_lugsail'),
+                    covariance_uncertainty=options.get('covariance_uncertainty','none'),
+                    minimum_lag_tau_multiple=options.get('minimum_lag_tau_multiple'),
+                    full_lugsail=options.get('full_lugsail'))
+                self._last_bartlett_diagnostics = diagnostics
+                policy = options.get('autocorrelation_policy','record')
+                if policy not in ('record','raise'): raise ValueError('autocorrelation_policy must be record or raise')
+                if policy=='raise' and diagnostics.autocorrelation_status!='bandwidth-stable':
+                    raise BetaFunctionException('Unresolved Bartlett bandwidth sensitivity; inspect autocorrelation diagnostics before a final release')
+                return estimates
+            average_data = _factor_average
+        elif covariance_estimator == "gamma" and average_data is None:
             _wf = gamma_window_factor
 
             def _gm_average(d, process=None):
@@ -573,6 +646,15 @@ class SetupBetaFunction:
 
             average_data = _bartlett_average
 
+        if history_resampling is not None:
+            from .processing.resampling import paired_average
+            selected_average = average_data
+            def resampling_average(d, process=None):
+                values, evidence = paired_average(d, selected_average, history_resampling,
+                    identity=self._active_ensemble_identity, layout=self._active_history_layout, process=process)
+                self.resampling_evidence[self._active_ensemble_identity] = evidence
+                return values
+            average_data = resampling_average
         hooks = self._build_process_hooks(get_data=get_data, average_data=average_data, preprocess_data=preprocess_data)
         self._configure_processing(
             correction=correction,
@@ -581,6 +663,32 @@ class SetupBetaFunction:
         )
         self._reset_processed_data()
         self._one_loop_processor = one_loop_processor
+        self._autocorrelation_options = options
+        if covariance_estimator == 'slow-bartlett':
+            from dataclasses import asdict
+            from .processing.robust import calibrate
+            from .processing.history import probe_histories
+            if verbosity: print('Calibrating slow autocorrelation on selected history probes (no fit/integration).',flush=True)
+            histories,audits = probe_histories(data,path,options.get('calibration_times',(3.,6.)),options=options)
+            slow_method = calibrate(histories,options)
+            record = dict(model='two-exponential slow-tail transfer',
+                slow_share=slow_method.slow_share,slow_time=slow_method.slow_time,
+                calibration=None if slow_method.calibration is None else asdict(slow_method.calibration),
+                error_of_error=slow_method.error_of_error, history_audits=audits,
+                conditional_on_calibration=True,
+                assumptions='Shared slow component across selected histories; calibration and estimated variance factors held fixed.')
+            if slow_method.calibration is not None:
+                record['calibration_at_grid_edge'] = (slow_method.slow_share in (0.,.3)
+                                                       or slow_method.slow_time in (10.,200.))
+            if slow_method.error_of_error_table is not None:
+                record['error_of_error_table'] = asdict(slow_method.error_of_error_table)
+                record['error_of_error_table']['edges'] = [e if _numpy.isfinite(e) else 'infinity'
+                                                          for e in record['error_of_error_table']['edges']]
+            self.autocorrelation_calibration = record
+            if verbosity:
+                if slow_method.calibration is not None: print(slow_method.calibration.report(),flush=True)
+                if slow_method.error_of_error_table is not None: print(slow_method.error_of_error_table.report(),flush=True)
+            del histories
 
         for coupling, volumes in data.items():
             self.data[coupling], self.avg_data[coupling] = {}, {}
@@ -591,8 +699,45 @@ class SetupBetaFunction:
                     self._process_single_ensemble(ensemble, flows, hooks, path, verbosity)
 
         self._prune_empty_branches()
+        self.autocorrelation_pooling = None
+        if options.get('autocorrelation_pooling','none') == 'hierarchical':
+            self._apply_autocorrelation_pooling(verbosity)
+        unresolved_histories = sum(bool(a.get('unresolved')) for a in self.history_audits.values())
+        if unresolved_histories and verbosity:
+            print(f'History audit: {unresolved_histories} file(s) have conditional ordering/cut evidence; '
+                  'see history_audits. Use history_policy="raise" for a strict final-analysis gate.',flush=True)
         if self.skipped_ensembles and verbosity >= 1:
             print(f"Quarantined {len(self.skipped_ensembles)} empty ensemble file(s); see data_report().")
+
+    def _apply_autocorrelation_pooling(self, verbosity=0) -> None:
+        """Replace each ensemble's fixed-b kappa by the hierarchical (cross-ensemble)
+        multiplier; see processing/pooling.py.  Rescales the latent deviations of
+        every processed gvar of the ensemble (exact for the linear factor form)."""
+        from .processing.pooling import ensemble_covariates, hierarchical_inflation, rescale_deviations, result_record
+        diagnostics = self.covariance_estimator_diagnostics
+        keys = [k for k in diagnostics
+                if k.coupling in self.avg_data and k.volume in self.avg_data[k.coupling]
+                and k.mass in self.avg_data[k.coupling][k.volume]]
+        if any(diagnostics[k].get('covariance_dof') is None for k in keys):
+            raise BetaFunctionException('Hierarchical pooling needs the fixed-b dof of every ensemble')
+        result = hierarchical_inflation(
+            [str(k) for k in keys],
+            [ensemble_covariates(k.coupling, k.volume, k.mass) for k in keys],
+            [diagnostics[k]['log_inflation_median'] for k in keys],
+            [diagnostics[k]['covariance_dof'] for k in keys])
+        for i, key in enumerate(keys):
+            kappa = float(diagnostics[key]['covariance_kappa'])
+            factor = float(result.multipliers[i]) / kappa    # current covariance already carries kappa
+            branch = self.avg_data[key.coupling][key.volume]
+            branch[key.mass] = rescale_deviations(branch[key.mass], _numpy.sqrt(factor))
+            diagnostics[key]['pooled_variance_multiplier'] = float(result.multipliers[i])
+            diagnostics[key]['pooled_covariance_dof'] = float(result.pooled_dof[i])
+        self.autocorrelation_pooling = result_record(result)
+        if verbosity:
+            summary = result.summary()
+            print(f"Autocorrelation pooling: scatter sd={summary['scatter_sd']:.3f}, LOO <z^2>={summary['loo_mean_z2']:.2f} "
+                  f"({summary['loo_check']}); median dof gain x{summary['median_dof_gain']:.2f}; "
+                  f"variance change {summary['multiplier_change_min']:.3f}-{summary['multiplier_change_max']:.3f}", flush=True)
 
     def _prune_empty_branches(self) -> None:
         for container in (self.data, self.avg_data):

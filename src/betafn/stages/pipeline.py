@@ -163,6 +163,8 @@ class PipelineMixin:
             lugsail_r=config.lugsail_r,
             lugsail_c=config.lugsail_c,
             spectral_psd_adjust=config.spectral_psd_adjust,
+            autocorrelation_options=config.autocorrelation_options,
+            history_resampling=config.history_resampling,
         )
 
     def run_chiral(self, config: AnalysisConfig) -> None:
@@ -173,7 +175,8 @@ class PipelineMixin:
     def run_infinite_volume(self, config: AnalysisConfig) -> None:
         """Stage 3: infinite-volume extrapolation."""
         fit_window = config.process_window if config.fit_window is None else config.fit_window
-        self.iv_xtrp(mnt=fit_window[0], mxt=fit_window[1], v=config.verbosity)
+        self.iv_xtrp(mnt=fit_window[0], mxt=fit_window[1], v=config.verbosity,
+                     error_scaling=config.iv_error_scaling)
 
     def run_interpolation(self, config: AnalysisConfig) -> None:
         """Stage 4: g^2 interpolation."""

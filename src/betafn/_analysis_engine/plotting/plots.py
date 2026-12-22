@@ -95,7 +95,7 @@ class _ProcessedPlot(Plot):
             raise PlottingError("perturbative_loops must not contain duplicates")
         try:
             for order in self.perturbative_loops or ():
-                validate_loops(order)
+                validate_loops(order, 4)
             if self.perturbative_range is not None:
                 validate_coupling_range(self.perturbative_range)
         except PerturbativeError as error:
@@ -128,7 +128,7 @@ class _ProcessedPlot(Plot):
                        if (self.flows is None or channel.flow in self.flows)
                        and (self.observables is None or channel.observable in self.observables)}
         if not schemes or None in schemes:
-            loops = self.perturbative_loops if self.perturbative_loops is not None else (1, 2, 3)
+            loops = self.perturbative_loops if self.perturbative_loops is not None else (1, 2, 3, 4)
             return replace(self, perturbative_loops=loops), labels, self.default_xlabel, self.default_ylabel
         known = min(scheme.known_loops for scheme in schemes)
         loops = self.perturbative_loops if self.perturbative_loops is not None else tuple(range(1, known + 1))

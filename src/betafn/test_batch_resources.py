@@ -38,3 +38,12 @@ def test_partial_compactified_options_preserve_saved_models():
     assert namespace['COMPACTIFIED_OPTIONS']['workers']==4
     expected=dict(baseline['COMPACTIFIED_OPTIONS'],workers=4)
     assert namespace['COMPACTIFIED_OPTIONS']==expected
+
+
+def test_explicit_scan_override_applies_to_its_own_control_cell():
+    notebook=dict(cells=[dict(cell_type='code',id='lambda-systematics-controls',
+        source=['RUN_LAMBDA_SYSTEMATICS = True\nif RUN_LAMBDA_SYSTEMATICS:\n    raise RuntimeError("unexpected expensive scan")\n'])])
+    prepared=compile_cells(notebook,{'RUN_LAMBDA_SYSTEMATICS':False})
+    ns={'_RUN_OVERRIDES':{'RUN_LAMBDA_SYSTEMATICS':False}}
+    exec(prepared[0][1],ns)
+    assert ns['RUN_LAMBDA_SYSTEMATICS'] is False

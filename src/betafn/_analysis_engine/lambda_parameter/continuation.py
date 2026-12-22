@@ -57,10 +57,10 @@ class SequentialContinuumBeta:
     def __post_init__(self):
         self.theory.require_gradient_flow()
         if (len(self.times)<=self.configuration.model.parameter_count or not len(self.times)==len(self.models)==len(self.means)==len(self.measured_domains)
-                or any(m.matching_loops!=3 for m in self.models)
+                or any(m.matching_loops<3 for m in self.models)
                 or self.configuration.model.powers not in ((0,1),(0,1,2))
                 or not isinstance(self.configuration.covariance,(UncorrelatedFit,ShiftedErrors))):
-            raise LambdaError('sequential UV continuation requires exact-three-loop compactified slices, positive continuum dof and a diagonal-weight linear or quadratic continuum fit')
+            raise LambdaError('sequential UV continuation requires compactified slices with at least three exact loops, positive continuum dof and a diagonal-weight linear or quadratic continuum fit')
         if (not np.isfinite(self.times).all() or min(self.times)<=0 or np.any(np.diff(self.times)<=0)
                 or any(len(p)!=m.parameter_count or not np.isfinite(p).all() for m,p in zip(self.models,self.means))
                 or any(len(d)!=2 or not np.isfinite(d).all() or not 0<d[0]<d[1] for d in self.measured_domains)):

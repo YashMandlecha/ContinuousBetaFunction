@@ -116,3 +116,36 @@ def test_lambda_regional_anticorrelations_retained():
     assert budget['propagated_relative_sd_percent']<np.linalg.norm([row['relative_sd_percent'] for row in budget['regions']])
     assert sum(row['propagated_variance_share_percent'] for row in budget['sources'])==pytest.approx(100.)
     assert any(row['covariance_allocation_percent']<0 for row in budget['regions'])
+
+
+def test_lambda_budget_with_one_loop_normalization_numerics(tmp_path):
+    """One-loop normalization adds 'normalization' source groups; they must be drawn and summed."""
+    from pathlib import Path
+    import pandas as pd
+    from betafn.toolkit_support import load_analysis_engine
+    load_analysis_engine(qcdevol_directory=Path('/Users/yaman/lq_data/raw_fpi_RWd/raw_fpi_RWd_plot_bundle_current/.venv/lib/python3.13/site-packages/qcdevol'))
+    from betafn.synthetic_scale_fixture import example
+    from betafn._analysis_engine import lambda_parameter as lp
+    from betafn._analysis_engine.strong_coupling.graph import ContinuumSourcePartition,SourceGroup
+    from betafn._analysis_engine.fitting.source_covariance import source_covariance
+    from betafn.lambda_source_budget import lambda_source_breakdown,write_lambda_source_budget
+    functions,_,_=example(tmp_path)
+    normalization=lp.LambdaParameter(blind=lp.PersistentBlind.open_or_create(tmp_path/'synthetic.blind')).run(functions)
+    coordinates=functions.coordinates()
+    covariance=source_covariance(coordinates)
+    groups=(SourceGroup('ensemble/20p00/L32/m0','synthetic ensemble','ensemble',
+                (('bare coupling','20p00'),('volume','l32l32l32t64'),('mass','0p00'))),
+            SourceGroup('prior','synthetic prior','model-prior'),
+            SourceGroup('one-loop/scramble-0','one-loop divisor numerics','normalization'))
+    partition=ContinuumSourcePartition(groups,np.array([.6*covariance,.3*covariance,.1*covariance]),
+                                      np.asarray(gv.mean(coordinates)))
+    breakdown=lambda_source_breakdown(normalization,partition)
+    table,record=write_lambda_source_budget(normalization,partition,tmp_path/'budget',name='lambda_oln',
+        scheme='GF',breakdown=breakdown,show=False,details='synthetic')
+    assert set(table.category)=={'statistical','coefficient prior','normalization numerics'}
+    categories=pd.read_csv(tmp_path/'budget'/'lambda_oln_error_categories.csv')
+    assert 'normalization numerics' in set(categories.category)
+    # The category table now covers every source: its variances sum to the propagated variance.
+    assert ((categories.relative_sd_percent/100)**2).sum()==pytest.approx(record['propagated_relative_variance'])
+    assert sum(table.working_variance_share_percent)==pytest.approx(100.)
+    assert (tmp_path/'budget'/'lambda_oln_statistical_systematic_errors.pdf').is_file()

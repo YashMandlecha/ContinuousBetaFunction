@@ -295,8 +295,11 @@ class CutoffCompactified:
         if observable is None:
             raise ValueError('the one-loop artifact needs the fitted operator (fit with common_continuum)')
         delta = self.one_loop.delta(scaled_inverse_time, self.reference_time, observable)
+        return self._one_loop_shape(u,c)*delta
+
+    def _one_loop_shape(self,u,c: float):
         w = u/(u+c)
-        return u**2*(1-w)**self.envelope*delta
+        return u**2*(1-w)**self.envelope
 
     def _polynomial(self, coefficients):
         """E coefficients in powers w^0.. (a leading zero with one_loop)."""

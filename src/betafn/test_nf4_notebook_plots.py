@@ -21,10 +21,11 @@ def test_references_have_correct_sign_normalization_and_preserve_limits():
         a.set(xlim=(0, 16), ylim=(-.08, .01))
     plots.overlay_perturbative(ax, bf.perturbative_beta_function)
     plots.overlay_perturbative(ratio_ax, bf.perturbative_beta_function, ratio=True)
-    for loops, line, ratio_line in zip((1, 2, 3), ax.lines, ratio_ax.lines):
+    assert len(ax.lines) == 4
+    for loops, line, ratio_line in zip((1, 2, 3, 4), ax.lines, ratio_ax.lines):
         x = line.get_xdata()
         pt = bf.perturbative_beta_function
-        expected = -sum(pt.b[k]*x**(k+2)/pt.nrm**(k+1) for k in range(loops))
+        expected = -sum(b*x**(k+2)/pt.nrm**(k+1) for k, b in enumerate(pt.series(loops)))
         np.testing.assert_allclose(line.get_ydata(), expected)
         np.testing.assert_allclose(line.get_ydata()[1:]/x[1:]**2, ratio_line.get_ydata()[1:])
         assert np.isfinite(ratio_line.get_ydata()[0])
@@ -45,9 +46,10 @@ def test_decorate_is_idempotent_keeps_blinding_and_skips_a2_over_t():
         plots.decorate(fig, bf.perturbative_beta_function, details='Fit13; single fit per flow time', window=(3, 5))
     assert sum(t.get_text() == 'Preliminary' for t in fig.texts) == 1
     assert any(t.get_text() == 'blinded' for t in fig.texts)
-    assert len([l for l in axes[0].lines if l.get_gid()]) == 3
+    # 1-, 2-, 3-loop and the preliminary 4-loop GF reference (idempotent).
+    assert len([l for l in axes[0].lines if l.get_gid()]) == 4
     assert not axes[1].lines
-    assert len(axes[2].lines) == 3
+    assert len(axes[2].lines) == 4
     assert not any(t.get_text() == 'old analysis footer' for t in fig.texts)
     detail = next(t for t in axes[0].texts if t.get_gid() == 'nf4-details')
     legend_top = axes[0].get_legend().get_window_extent(

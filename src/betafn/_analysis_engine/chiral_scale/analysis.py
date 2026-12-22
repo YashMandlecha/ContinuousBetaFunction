@@ -20,7 +20,7 @@ from ..execution.progress import Progress, validate_verbosity
 from ..lambda_parameter import ContinuumBetaFunctions
 from .api import (ChiralScaleError, EnergyCoefficients, FlowConvention,
                   MassInputs, MasslessBeta, PhysicalFlowData)
-from .averaging import ChiralScaleAverageResult, ChiralScaleModelAverage
+from .averaging import ChiralScaleAverageResult, ChiralScaleModelAverage, run_pooled
 
 
 @dataclass(frozen=True)
@@ -119,18 +119,37 @@ class ChiralScaleAnalysis:
                                workers=self.workers)
             return result if self.weighting_covariance is not None else replace(result, weighting=self.model.weighting)
 
-        central = fit(self.model)
+        varied_models = [(xi, replace(self.model, plans=tuple(replace(p, xi=xi) for p in self.model.plans),
+                                      reference_plan=replace(self.model.reference_plan, xi=xi)))
+                         for xi in self.scale_variations]
+        shrunk_models = [(lam, replace(self.model, physical_weight_shrinkage=lam))
+                         for lam in self.shrinkage_sensitivity]
         variations: list[tuple[float, ChiralScaleAverageResult]] = []
-        for xi in self.scale_variations:
-            varied = replace(self.model, plans=tuple(replace(p, xi=xi) for p in self.model.plans),
-                             reference_plan=replace(self.model.reference_plan, xi=xi))
-            variations.append((xi, fit(varied)))
         shrinkages: list[tuple[float, ChiralScaleAverageResult]] = []
-        for lam in self.shrinkage_sensitivity:
-            progress.message(f'weight sensitivity lambda={lam:g}; {len(self.model.plans)} candidates')
-            shrinkages.append((lam, replace(self.model, physical_weight_shrinkage=lam).run(
-                data, beta, masses=masses, coefficients=self.coefficients,
-                verbosity=self.verbosity, workers=self.workers)))
+        if self.workers > 1 and (varied_models or shrunk_models):
+            # Scheduling only: every scenario's candidates share one process pool
+            # (averaging.run_pooled); each candidate and average is computed as below.
+            count = len(self.model.plans)
+            jobs = ([(self.model, metric, f'xi={self.model.reference_plan.xi:g}; {count} candidates')]
+                    + [(m, metric, f'xi={xi:g}; {count} candidates') for xi, m in varied_models]
+                    + [(m, None, f'weight sensitivity lambda={lam:g}; {count} candidates')
+                       for lam, m in shrunk_models])
+            pooled = run_pooled(jobs, data, beta, masses, self.coefficients,
+                                workers=self.workers, verbosity=self.verbosity)
+            relabel = ((lambda r: r) if self.weighting_covariance is not None
+                       else (lambda r: replace(r, weighting=self.model.weighting)))
+            central = relabel(pooled[0])
+            variations = [(xi, relabel(r)) for (xi, _), r in zip(varied_models, pooled[1:1+len(varied_models)])]
+            shrinkages = [(lam, r) for (lam, _), r in zip(shrunk_models, pooled[1+len(varied_models):])]
+        else:
+            central = fit(self.model)
+            for xi, varied in varied_models:
+                variations.append((xi, fit(varied)))
+            for lam, shrunk in shrunk_models:
+                progress.message(f'weight sensitivity lambda={lam:g}; {len(self.model.plans)} candidates')
+                shrinkages.append((lam, shrunk.run(
+                    data, beta, masses=masses, coefficients=self.coefficients,
+                    verbosity=self.verbosity, workers=self.workers)))
         return ChiralScaleAnalysisResult(self, continuum, central, tuple(variations), data, masses,
                                          tuple(shrinkages))
 

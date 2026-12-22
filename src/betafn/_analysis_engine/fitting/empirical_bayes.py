@@ -50,7 +50,8 @@ docs/compactified-continuum.md.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from functools import cached_property
 
 import numpy as np
 from scipy import linalg, optimize
@@ -68,6 +69,135 @@ class Linearization:
     flat: np.ndarray
     residual: np.ndarray
     covariance: np.ndarray
+
+
+    def covariance_contraction(self, projection):
+        return projection@self.covariance@projection.T
+
+    @cached_property
+    def flat_basis(self):
+        if not self.flat.shape[1]:return None
+        norms=np.linalg.norm(self.flat,axis=0)
+        if np.any(norms==0):raise FitError('unidentified flat direction in empirical Bayes')
+        q,triangular=linalg.qr(self.flat/norms,mode='economic')
+        singular=linalg.svdvals(triangular)
+        if singular[-1]<=max(self.flat.shape)*np.finfo(float).eps*singular[0]:
+            raise FitError('rank-deficient empirical-Bayes flat design')
+        return q
+
+
+# Exact low-rank row contractions adapted from Peterson's
+# GradientFlowRGToolkit 5d07b1d (MIT), retaining the local prior/solver policy.
+@dataclass(frozen=True)
+class _RowBasis:
+    """Orthonormal basis Q of the base design span [F, G], with C Q and Q' C Q, built once per base state."""
+    q: np.ndarray
+    cq: np.ndarray
+    qcq: np.ndarray
+
+
+def _row_basis(state: Linearization) -> _RowBasis:
+    q, _ = linalg.qr(np.hstack((state.prior, state.flat)), mode='economic')
+    cq = state.covariance@q
+    qcq = q.T@cq
+    return _RowBasis(q, cq, (qcq+qcq.T)/2)
+
+
+@dataclass(frozen=True)
+class _OneRowLinearization(Linearization):
+    """A change in one row and column of the symmetric base covariance.
+
+    The design changes only in the same row, so every moment projection b of
+    this state has rows in span(Q, e_i), Q the base design basis. With the
+    orthonormal Z = [Q, e], e = (e_i - Q Q_i')/|.|, b C' b' = (b Z)(Z' C' Z)(b Z)'
+    exactly, and Z' C' Z is a rank-two update of cached Q' C Q: O(n k p) per
+    row instead of O(k n^2). The span condition is checked; outside it (or
+    for a near-unit-leverage row) the direct contraction is used.
+    """
+    index: int
+    covariance_row: np.ndarray
+    basis: _RowBasis | None = field(default=None, repr=False, compare=False)
+
+    def _direct(self, projection: np.ndarray) -> np.ndarray:
+        index = self.index
+        difference = self.covariance_row-self.covariance[index]
+        product = projection@self.covariance
+        product += projection[:, index, None]*difference[None, :]
+        # For the replaced column, evaluate the dot product directly.
+        product[:, index] = projection@self.covariance_row
+        return product@projection.T
+
+    def covariance_contraction(self, projection: np.ndarray) -> np.ndarray:
+        if self.basis is None:
+            return self._direct(projection)
+        i, q, cq, qcq = self.index, self.basis.q, self.basis.cq, self.basis.qcq
+        qi = q[i]
+        e = -(q@qi); e[i] += 1.
+        norm = np.sqrt(max(1.-qi@qi, 0.))
+        if norm < 1e-4:
+            return self._direct(projection)
+        e /= norm
+        pq, pe = projection@q, projection@e
+        outside = projection-pq@q.T-np.outer(pe, e)
+        if np.linalg.norm(outside) > 1e-10*np.linalg.norm(projection):
+            return self._direct(projection)
+        ce = (self.covariance[i]-cq@qi)/norm                          # C e, C symmetric
+        p = len(qi)
+        zcz = np.empty((p+1, p+1))
+        zcz[:p, :p] = qcq; zcz[:p, p] = zcz[p, :p] = q.T@ce; zcz[p, p] = e@ce
+        delta = self.covariance_row-self.covariance[i]
+        zi = np.append(qi, e[i]); zd = np.append(q.T@delta, e@delta)
+        zcz += np.outer(zi, zd)+np.outer(zd, zi)-delta[i]*np.outer(zi, zi)
+        pz = np.hstack((pq, pe[:, None]))
+        return pz@zcz@pz.T
+
+
+@dataclass(frozen=True)
+class _LinearizedRows:
+    prior: np.ndarray
+    flat: np.ndarray
+    residual: np.ndarray
+    slope: np.ndarray
+    scale: np.ndarray
+
+
+def _measurement_errors(problem: JointProblem) -> np.ndarray:
+    errors = np.sqrt(np.diag(problem.covariance))
+    if problem.quadrature_weights is not None:
+        errors = errors/np.sqrt(np.tile(problem.quadrature_weights, 2 if problem.options.coupling_errors else 1))
+    return errors
+
+
+def _latent_covariance(covariance: np.ndarray, fx: np.ndarray, d: np.ndarray,
+                       rows: slice = slice(None), cols: slice = slice(None)) -> np.ndarray:
+    n = len(fx)
+    cxx, cxy, cyy = covariance[:n, :n], covariance[:n, n:], covariance[n:, n:]
+    return (cyy[rows, cols]+fx[rows, None]*cxx[rows, cols]*fx[None, cols]
+            -fx[rows, None]*cxy[rows, cols]-cxy.T[rows, cols]*fx[None, cols])/np.outer(d[rows], d[cols])
+
+
+def _linearization(problem: JointProblem, rows: _LinearizedRows) -> Linearization:
+    if problem.options.coupling_errors:
+        covariance = _latent_covariance(problem.covariance, rows.slope, rows.scale)
+    else:
+        covariance = problem.covariance/np.outer(rows.scale, rows.scale)
+    return Linearization(rows.prior, rows.flat, rows.residual, (covariance+covariance.T)/2)
+
+
+def _perturb_row(problem: JointProblem, state: Linearization, base: _LinearizedRows,
+                 alternative: _LinearizedRows, index: int, basis: _RowBasis | None = None) -> Linearization:
+    # The alternatives contain the independently evaluated perturbation for
+    # every row. For this score use only the change at the selected source.
+    prior, flat, residual = state.prior.copy(), state.flat.copy(), state.residual.copy()
+    prior[index] = alternative.prior[index]
+    flat[index] = alternative.flat[index]
+    residual[index] = alternative.residual[index]
+    fx, d = base.slope.copy(), base.scale.copy()
+    fx[index], d[index] = alternative.slope[index], alternative.scale[index]
+    axis = slice(index, index+1)
+    row = _latent_covariance(problem.covariance, fx, d, rows=axis)
+    column = _latent_covariance(problem.covariance, fx, d, cols=axis)
+    return _OneRowLinearization(prior, flat, residual, state.covariance, index, (row[0]+column[:, 0])/2, basis)
 
 
 @dataclass(frozen=True)
@@ -112,26 +242,16 @@ def _prior_model(problem):
                       artifacts.prior_widths[0] if count else .05)
 
 
-def linearize(problem: JointProblem, solution: JointSolution) -> Linearization:
-    """Tangent quantities at a solution, in the eliminated residual coordinates of the solver."""
+def _linearized_rows(problem: JointProblem, parameters: np.ndarray, errors: np.ndarray) -> _LinearizedRows:
     from ._uncorrelated_joint import _partials
     n, k = len(problem.x), problem.bound.parameter_count
     m = problem.bound.gaussian_prior_count
-    covariance = problem.covariance
-    errors = np.sqrt(np.diag(covariance))
-    latent = problem.options.coupling_errors
-    if problem.quadrature_weights is not None:
-        errors = errors/np.sqrt(np.tile(np.asarray(problem.quadrature_weights), 2 if latent else 1))
+    latent=problem.options.coupling_errors
     sx, sy = (errors[:n], errors[n:]) if latent else (np.zeros(n), errors)
     x = problem.x
     baseline, design, _ = _partials(problem, x, np.zeros(k))
-    _, _, fx = _partials(problem, x, np.asarray(solution.means))
+    _, _, fx = _partials(problem, x, np.asarray(parameters))
     d = np.sqrt(sy**2+(sx*fx)**2)
-    if latent:
-        cxx, cxy, cyy = covariance[:n, :n], covariance[:n, n:], covariance[n:, n:]
-        residual_covariance = (cyy+fx[:, None]*cxx*fx[None, :]-fx[:, None]*cxy-cxy.T*fx[None, :])/np.outer(d, d)
-    else:
-        residual_covariance = covariance/np.outer(d, d)
     whitened = design/d[:, None]
     prior, residual = whitened[:, :m], (problem.means[-n:]-baseline)/d
     # Express the prior columns in the prior coordinates z = T b + o, z ~ N(0, S^2):
@@ -144,8 +264,11 @@ def linearize(problem: JointProblem, solution: JointSolution) -> Linearization:
     continuum_prior=linalg.solve_triangular(transform,prior[:,:continuum_count].T,
                                             trans='T',lower=True).T
     prior=np.c_[continuum_prior,prior[:,continuum_count:]]
-    return Linearization(prior, whitened[:, m:], residual+continuum_prior@offset,
-                         (residual_covariance+residual_covariance.T)/2)
+    return _LinearizedRows(prior, whitened[:, m:], residual+continuum_prior@offset,fx,d)
+
+
+def linearize(problem: JointProblem, solution: JointSolution) -> Linearization:
+    return _linearization(problem,_linearized_rows(problem,solution.means,_measurement_errors(problem)))
 
 
 def general_scores(state: Linearization, scales: np.ndarray,
@@ -160,7 +283,7 @@ def general_scores(state: Linearization, scales: np.ndarray,
     b,fh=_moment_projection(state,scales)
     v = b@state.residual
     bf = b@fh
-    s_mat = bf@bf.T+b@state.covariance@b.T                            # Fh^T Q_R (K + C) Q_R Fh
+    s_mat = bf@bf.T+state.covariance_contraction(b)                            # Fh^T Q_R (K + C) Q_R Fh
     values, sdevs = [], []
     for derivative in (2.*np.asarray(d) for d in log_derivatives):
         values.append(.5*(v@(derivative*v)-np.sum(derivative*np.diag(s_mat))))
@@ -179,14 +302,8 @@ def _moment_projection(state: Linearization, scales: np.ndarray):
     """
     fh=state.prior*np.asarray(scales)[None,:]
     projected=fh
-    qg=None
-    if state.flat.shape[1]:
-        norms=np.linalg.norm(state.flat,axis=0)
-        if np.any(norms==0):raise FitError('unidentified flat direction in empirical Bayes')
-        qg,triangular=linalg.qr(state.flat/norms,mode='economic')
-        singular=linalg.svdvals(triangular)
-        if singular[-1]<=max(state.flat.shape)*np.finfo(float).eps*singular[0]:
-            raise FitError('rank-deficient empirical-Bayes flat design')
+    qg=state.flat_basis
+    if qg is not None:
         projected=fh-qg@(qg.T@fh)
     u,singular,vt=linalg.svd(projected,full_matrices=False)
     b=vt.T@((singular/(1+singular**2))[:,None]*u.T)
@@ -209,7 +326,7 @@ def positive_scores(state: Linearization, model):
     b,fh=_moment_projection(state,centered)
     residual=state.residual-state.prior[:,0]*(a*scales[0])
     z=b@residual
-    bf=b@fh;s=bf@bf.T+b@state.covariance@b.T
+    bf=b@fh;s=bf@bf.T+state.covariance_contraction(b)
     h=b@(state.prior[:,0]*scales[0])
     third=a*(4/np.pi-1);fourth=8/np.pi-24/np.pi**2
     values=[];deviations=[];gradients=[]
@@ -310,7 +427,7 @@ def _score_derivatives(state: Linearization, model: object) -> tuple[np.ndarray,
     b,fh=_moment_projection(state,scales)
     v = b@state.residual
     bf = b@fh
-    smat = bf@bf.T+b@state.covariance@b.T
+    smat = bf@bf.T+state.covariance_contraction(b)
     normalized, gradients = [], []
     for derivative in model.prior_log_derivatives():
         d = 2*np.asarray(derivative)
@@ -347,7 +464,10 @@ def propagate_hyperparameters(problem: JointProblem, solution: JointSolution,
     h = np.log([values[n] for n in names])
     step = 2e-4  # log coordinates; central derivatives avoid optimizer stopping noise
     fixed = with_prior(problem, **values)
-    base_state = linearize(fixed, solution)
+    errors = _measurement_errors(fixed)
+    base_rows = _linearized_rows(fixed,solution.means,errors)
+    base_state = _linearization(fixed,base_rows)
+    base_state.covariance.setflags(write=False)
 
     def model_at(z: np.ndarray) -> object:
         return continuum.with_values({n:float(np.exp(v)) for n,v in zip(names,z)})
@@ -404,15 +524,18 @@ def propagate_hyperparameters(problem: JointProblem, solution: JointSolution,
     d = np.sqrt(sy**2+(sx*fx)**2)
     gy = gr/d[None,:]
     if problem.options.coupling_errors:
-        gx = np.empty((len(free), n))
+        # Pointwise x dependence: evaluate all +/- row changes in two calls.
+        delta=step*np.maximum(np.abs(fixed.x),1e-3)
+        yp,ym=fixed.means.copy(),fixed.means.copy()
+        yp[:n]+=delta;ym[:n]-=delta
+        plus=_linearized_rows(replace(fixed,x=fixed.x+delta,means=yp),solution.means,errors)
+        minus=_linearized_rows(replace(fixed,x=fixed.x-delta,means=ym),solution.means,errors)
+        gx=np.empty((len(free),n));basis=_row_basis(base_state)
         for j in range(n):
-            delta = step*max(abs(problem.x[j]), 1e-3)
-            xp, xm = fixed.x.copy(), fixed.x.copy(); xp[j] += delta; xm[j] -= delta
-            yp, ym = fixed.means.copy(), fixed.means.copy(); yp[j] += delta; ym[j] -= delta
-            sp = linearize(replace(fixed, x=xp, means=yp), solution)
-            sm = linearize(replace(fixed, x=xm, means=ym), solution)
-            gx[:,j] = (stationarity(sp,h)[0]-stationarity(sm,h)[0])/(2*delta)
-        gy = np.c_[gx, gy]
+            sp=_perturb_row(fixed,base_state,base_rows,plus,j,basis)
+            sm=_perturb_row(fixed,base_state,base_rows,minus,j,basis)
+            gx[:,j]=(stationarity(sp,h)[0]-stationarity(sm,h)[0])/(2*delta[j])
+        gy=np.c_[gx,gy]
     matrix = gh+gtheta@theta_h
     # No pseudo-inverse or arbitrary regularization of an unidentified response.
     scales = np.maximum(np.linalg.norm(matrix, axis=0), 1e-300)
@@ -430,7 +553,7 @@ def propagate_hyperparameters(problem: JointProblem, solution: JointSolution,
                    response_method=solution.response_method+'; EB implicit active-set hyperparameter response')
 
 
-def solve_empirical_bayes(problem: JointProblem, *, iterations: int = 30, propagate: bool = True) -> JointSolution:
+def solve_empirical_bayes(problem: JointProblem, *, iterations: int = 100, propagate: bool = True) -> JointSolution:
     """Alternate the Bruno--Sommer fit and the hyperparameter equations until both settle."""
     from ._uncorrelated_joint import solve_uncorrelated_joint
     continuum = _prior_model(problem)

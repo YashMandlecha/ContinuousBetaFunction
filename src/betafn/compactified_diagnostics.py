@@ -254,3 +254,195 @@ def write_empirical_bayes_audit(result, output_root):
              'summary':pd.DataFrame(summaries)}
     for name,frame in outputs.items():frame.to_csv(root/f'compactified_eb_{name}.csv',index=False)
     return outputs
+
+
+def _fitted_bound(member):
+    """The member's bound with any empirical-Bayes widths put back in."""
+    bound=member.bound
+    model=bound.model.continuum
+    hyper=dict(member.evidence.hyperparameters)
+    updates={k:v for k,v in hyper.items() if hasattr(model,k)}
+    if updates:
+        model=replace(model,**updates)
+        bound=replace(bound,model=replace(bound.model,continuum=model))
+    if 'cutoff_width' in hyper:
+        artifacts=bound.model.artifacts
+        bound=replace(bound,model=replace(bound.model,artifacts=replace(
+            artifacts,prior_widths=(hyper['cutoff_width'],)*artifacts.parameter_count)))
+    return bound
+
+
+def prior_coordinate_labels(model, count, *, usetex=True):
+    """Names of the prior coordinates z_j: Taylor orders as 'n-loop', w-coefficients as w^k."""
+    basis=getattr(model,'prior_basis',None)
+    if basis not in ('w','taylor','hybrid'):
+        return [f'z{j}' for j in range(count)]
+    begin=model.matching_loops if model.prior_start is None else model.prior_start
+    continuum=model.prior_parameter_count if model.prior_width is not None else 0
+    taylor=model.taylor_orders if basis=='hybrid' else (continuum if basis=='taylor' else 0)
+    labels=[f'{begin+1+j}-loop' for j in range(min(taylor,continuum))]
+    labels+=[(rf'$w^{{{begin+j}}}$' if usetex else f'w^{begin+j}') for j in range(taylor,continuum)]
+    labels+=[f'cutoff {j}' for j in range(count-len(labels))]
+    return labels[:count]
+
+
+def prior_coordinate_table(result):
+    """Posterior of every Gaussian-prior coordinate in prior units, z = R theta - t.
+
+    Before the data z ~ N(0,1) componentwise (the prior is diagonal in these
+    coordinates, unlike in the raw coefficients). The posterior mean and SD
+    use the member's full within-member covariance (sampling response plus
+    prior shrinkage), so the SD is <1 by the information the data add. With
+    empirical Bayes the widths sigma_j are the fitted ones.
+    four_loop_theory_z: the computed b3^GF (theory/four_loop_gf.py) in the
+    same units, when the first coordinate is the free four-loop Taylor
+    coefficient (three matched loops).
+    """
+    rows=[]
+    for curve in result.curves:
+        members=getattr(curve,'members',(curve,))
+        weights=getattr(curve,'weights',(1.,)*len(members))
+        for index,(member,weight) in enumerate(zip(members,weights)):
+            bound=_fitted_bound(member)
+            model=bound.model.continuum
+            if getattr(model,'prior_basis',None)=='smooth':
+                continue
+            root,target=bound.gaussian_prior
+            if not len(target):
+                continue
+            k=root.shape[1]
+            mean=np.asarray(member.evidence.means[:k],float)
+            covariance=np.asarray(member.prediction_covariance,float)[:k,:k]
+            z=root@mean-target
+            sd=np.sqrt(np.maximum(np.diag(root@covariance@root.T),0.))
+            labels=prior_coordinate_labels(model,len(z))
+            plain=prior_coordinate_labels(model,len(z),usetex=False)
+            theory_z=np.nan
+            begin=model.matching_loops if model.prior_start is None else model.prior_start
+            if (model.matching_loops==3 and begin==3 and model.prior_basis in ('taylor','hybrid')
+                    and model.prior_width is not None):
+                # bound.theory is the plain three-coefficient tuple; the nf lives on result.theory.
+                four=getattr(getattr(result,'theory',None),'four_loop_coefficient',None)
+                if four is not None:
+                    theory_z=four/float(model.prior_scales()[0])
+            window=getattr(member,'window',None)
+            for j in range(len(z)):
+                rows.append(dict(operator=curve.observable,member=index,window=window,weight=float(weight),
+                    matching_loops=model.matching_loops,coordinate=plain[j],label=labels[j],
+                    prior_sd=float(model.prior_scales()[j]) if j<len(model.prior_scales()) else np.nan,
+                    posterior_mean_over_prior_sd=float(z[j]),posterior_sd_over_prior_sd=float(sd[j]),
+                    four_loop_theory_z=theory_z if j==0 else np.nan,
+                    empirical_bayes=bool(member.evidence.hyperparameters)))
+    return pd.DataFrame(rows)
+
+
+def write_prior_coordinate_figure(result,output_root,*,show=True,figure_hook=None,stem='compactified_prior_vs_fit'):
+    """Fitted coefficients against their priors, in the coordinates the prior is defined in.
+
+    One panel per operator (or common continuum): z_j/sigma_j^prior with the
+    prior's +-1 band, one marker per member (window, weight). Raw-unit
+    coefficient bands are misleading: the prior acts on Taylor and w
+    coordinates with very different scales and, for Taylor rows, on linear
+    combinations of raw coefficients. With three matched loops the computed
+    four-loop GF coefficient is overlaid on the '4-loop' column; with four
+    matched loops that coefficient is fixed and the first column is 5-loop.
+    """
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import Patch
+    from matplotlib.lines import Line2D
+    root=Path(output_root);root.mkdir(parents=True,exist_ok=True)
+    table=prior_coordinate_table(result)
+    table.to_csv(root/f'{stem}.csv',index=False)
+    figures={}
+    if table.empty:
+        return table,figures
+    operators=list(dict.fromkeys(table['operator']))
+    op_labels={'p':'Wilson','c':'Clover','s':'Symanzik','common':'Common'}
+    fig,axes=plt.subplots(len(operators),1,figsize=(11,3.6*len(operators)+.6),squeeze=False,
+                          layout='constrained')
+    for ax,operator in zip(axes[:,0],operators):
+        part=table[table['operator']==operator]
+        members=list(dict.fromkeys(part['member']))
+        labels=list(dict.fromkeys(part['label']))
+        positions={label:i for i,label in enumerate(labels)}
+        ax.axhspan(-1,1,color='0.88',zorder=0)
+        ax.axhline(0,color='0.45',lw=.9,zorder=1)
+        width=.5
+        handles=[Patch(color='0.88',label=r'prior, $\pm1\sigma$')]
+        for m,member in enumerate(members):
+            rows=part[part['member']==member]
+            offset=(m-(len(members)-1)/2)*width/max(len(members),1)
+            x=np.array([positions[l] for l in rows['label']])+offset
+            color=f'C{m%10}'
+            ax.errorbar(x,rows['posterior_mean_over_prior_sd'],rows['posterior_sd_over_prior_sd'],
+                        fmt='o',color=color,capsize=3,markersize=5,zorder=3)
+            window=rows['window'].iloc[0]
+            text=(f'window {window[0]:g}-{window[1]:g}' if window is not None else f'member {member}')
+            handles.append(Line2D([],[],marker='o',color=color,ls='none',
+                                  label=f"{text} (weight {rows['weight'].iloc[0]:.2f})"))
+            theory=rows['four_loop_theory_z'].iloc[0]
+            if np.isfinite(theory):
+                ax.plot([positions[rows['label'].iloc[0]]+offset],[theory],marker='*',color='k',
+                        markersize=11,ls='none',zorder=4)
+        if np.isfinite(part['four_loop_theory_z']).any():
+            handles.append(Line2D([],[],marker='*',color='k',ls='none',markersize=11,
+                                  label=r'computed $b_3^{\rm GF}$ (prelim.)'))
+        if (part['matching_loops']==4).any():
+            ax.text(.01,.96,r'4-loop $b_3^{\rm GF}$ fixed (matched, prelim.)',transform=ax.transAxes,
+                    va='top',fontsize=10,color='0.3')
+        ax.set_xticks(range(len(labels)),labels,fontsize=12)
+        ax.set_ylabel(r'$z_j/\sigma_j^{\rm prior}$',fontsize=14)
+        span=max(1.6,float(np.nanmax(np.abs(np.r_[part['posterior_mean_over_prior_sd']
+                 +np.sign(part['posterior_mean_over_prior_sd'])*part['posterior_sd_over_prior_sd'],
+                 part['four_loop_theory_z'].dropna()])))*1.1)
+        ax.set_ylim(-span,span)
+        ax.set_xlim(-.6,len(labels)-.4)
+        eb=' (empirical-Bayes widths)' if part['empirical_bayes'].any() else ''
+        ax.set_title(f'{op_labels.get(operator,operator)}: posterior in prior units{eb}',fontsize=11,loc='left')
+        ax.legend(handles=handles,frameon=False,fontsize=9,ncol=min(4,len(handles)),loc='lower right')
+    if figure_hook is not None:figure_hook(fig,figure_name=stem)
+    for ext in ('pdf','png'):fig.savefig(root/f'{stem}.{ext}',bbox_inches='tight')
+    if show:
+        from IPython.display import display
+        display(fig)
+    plt.close(fig)
+    figures[stem]=fig
+    return table,figures
+
+
+def flow_energy_bound_check(functions, *, points=61, asymptotic_coupling=1e6):
+    """Exact bound beta(u)/u >= -2 on every continuum beta curve.
+
+    u = g_GF^2 is proportional to t^2 <E(t)>, and E decreases monotonically
+    along the gradient flow (dE/dt = -2 int (D_mu G_mu nu)^2 <= 0), so
+    beta(u)/u = -d ln u / d ln t >= -2 at every coupling. The strategy note's
+    strong-coupling condition s >= -2 for beta ~ s u is the u -> infinity
+    limit of this. This is a post-fit check, not a constraint in the fit.
+
+    On the measured domain the ratio is evaluated with the full fitted
+    covariance (exact primary-factor route). The asymptotic slope beta(U)/U
+    at U = asymptotic_coupling is the weight-averaged member CENTRAL value
+    (an extrapolation, so no uncertainty is attached).
+    """
+    from betafn._analysis_engine.fitting.source_covariance import source_covariance
+    rows=[]
+    for curve in functions.curves:
+        low,high=curve.measured_domain
+        grid=np.linspace(low,high,int(points))
+        values=np.asarray(curve.evaluate(grid),object)/grid
+        means=np.asarray(gv.mean(values),float)
+        sdevs=np.sqrt(np.maximum(np.diag(source_covariance(tuple(values))),0.))
+        margin=(means+2)/np.where(sdevs>0,sdevs,np.inf)
+        worst=int(np.argmin(margin))
+        weights=np.asarray([m.weight for m in curve.members],float)
+        U=np.array([float(asymptotic_coupling)])
+        slope=float(sum(w*float(m.central(U)[0])/U[0] for w,m in zip(weights,curve.members))/weights.sum())
+        region,flow,observable=curve.key
+        rows.append(dict(region=region,flow=flow,observable=observable,
+            u_min=float(low),u_max=float(high),
+            minimum_ratio=float(means.min()),coupling_at_minimum=float(grid[int(np.argmin(means))]),
+            ratio_at_tightest=float(means[worst]),sdev_at_tightest=float(sdevs[worst]),
+            coupling_at_tightest=float(grid[worst]),sigma_above_bound=float(margin[worst]),
+            asymptotic_slope_central=slope,
+            measured_domain_ok=bool(np.all(margin>-2.)),asymptote_ok=bool(slope>=-2.)))
+    return pd.DataFrame(rows)

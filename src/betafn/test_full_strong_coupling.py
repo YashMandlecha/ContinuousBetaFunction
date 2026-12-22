@@ -258,7 +258,7 @@ def test_live_handoff(tmp_path):
     np.testing.assert_allclose(gv.sdev(values[0]), gv.sdev(prediction.alpha_s_mz.value), rtol=1e-5)
     diagnostics = prediction.configuration.sensitivities(prediction.inputs)
     assert set(diagnostics['one_step_order_shifts']) == {
-        'four-flavor Lambda conversion', 'bottom matching', 'five-flavor running'}
+        'four-flavor Lambda conversion', 'four-flavor running', 'bottom matching', 'five-flavor running'}
     assert abs(diagnostics['running_roundtrip_difference']) < 1e-8
     assert (tmp_path/'chiral_figures/chiral_t0_candidates.pdf').is_file()
     assert (tmp_path/'alpha_figures/alpha5_running_to_mz.pdf').is_file()

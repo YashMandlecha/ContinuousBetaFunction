@@ -198,7 +198,16 @@ class JointInterpolationContinuum:
             'Author implementation cross-check: https://github.com/mbruno46/chiexp/tree/e8cc7a89144fbbb411ecb5991516c266041065ae (Python and MATLAB).',
             'Flow-beta convention and sequential reference: https://doi.org/10.1103/PhysRevD.108.014502',
             ('GF perturbative coefficients: https://doi.org/10.1007/JHEP06(2019)121, Eq. (90)' if not anchored else
-             'Anchored continuum family: fitting/anchored.py; end-point data from the theory reference (theory/).')))
+             'Anchored continuum family: fitting/anchored.py; end-point data from the theory reference (theory/).'),
+            *self._four_loop_note()))
+
+    def _four_loop_note(self) -> tuple[str, ...]:
+        models = (self.model, *(region.model for region in self.regions if region.model is not None))
+        members = [member for m in models for member in getattr(m, 'models', (m,))]
+        if not any(getattr(getattr(m, 'continuum', None), 'matching_loops', 0) == 4 for m in members):
+            return ()
+        from ..theory.four_loop_gf import SOURCE
+        return (f'Four-loop GF coefficient b3^GF matched exactly (preliminary; sampling error only): {SOURCE}.',)
 
 
 @dataclass(frozen=True)

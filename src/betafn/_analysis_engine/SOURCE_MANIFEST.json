@@ -77,8 +77,8 @@
       "upstream_sha256": "81822c0bc3f7b63ed447ca19e46a248f52cd0aafdf2735eff4e683f7cc449f09"
     },
     "chiral_scale/_numerics.py": {
-      "local_sha256": "da31d5276a9f531376e7206453320f26d5d786e5cbd34e712e24e0ac1a955d7b",
-      "status": "identical",
+      "local_sha256": "6724fd3ac61e761db38dd6e8cc52106c0b9bdb98b918782c6e2d76ada0fa812f",
+      "status": "locally-modified",
       "upstream_sha256": "da31d5276a9f531376e7206453320f26d5d786e5cbd34e712e24e0ac1a955d7b"
     },
     "chiral_scale/_operators.py": {
@@ -102,13 +102,13 @@
       "upstream_sha256": "b29e6b4e08d3805d5a56f18586f456e56426dfad85d2b30e185b5e551c7bb815"
     },
     "chiral_scale/api.py": {
-      "local_sha256": "577e3c6d79a22cff136c907a2ba748f0f401e7cb3aae869a7727b3e1edd8a7d3",
-      "status": "relocated-source",
+      "local_sha256": "27243f6d4a31778d9672831928e979cc7ba8de965efccf0411e3c88cdcbb5a1b",
+      "status": "locally-modified",
       "upstream_sha256": "425c14c90fe36ae25990f6a974ba10472749be3a65e09993d0f8917af7fc3905"
     },
     "chiral_scale/averaging.py": {
-      "local_sha256": "96caa37081509ccdc8f6b4e32c53bcf851019915e28ea24c6d571893086a0be1",
-      "status": "local-scientific-extension",
+      "local_sha256": "2b220ceb9af09a35bebbfcfc504b2b5661dc3252ef274626a622aea4934ccb3b",
+      "status": "locally-modified",
       "upstream_sha256": "40442ced2d7f673d8f3daaf2229fbdf964991565140bd2c4f4b631b6681660da"
     },
     "chiral_scale/continuum.py": {
@@ -152,8 +152,8 @@
       "upstream_sha256": "ed28d4836a27a3894f145a1575cb186107e0ca0b0259406bc0db351e175ba63f"
     },
     "core/uncertainty.py": {
-      "local_sha256": "fc2bf8f256df4bcdc53919b2d2e5f2ce445804d332cac627708a93ea4121e512",
-      "status": "identical",
+      "local_sha256": "a34e353ec27d20940c8bfb1b5a3f29439d77c89e5c7f2de31a40116fdc69addb",
+      "status": "locally-modified",
       "upstream_sha256": "fc2bf8f256df4bcdc53919b2d2e5f2ce445804d332cac627708a93ea4121e512"
     },
     "coupling.py": {
@@ -217,8 +217,8 @@
       "upstream_sha256": "bdfea0ad2baa3448ec0fd8933a59c619612763e37be9f3a1621ff169898c44ec"
     },
     "fitting/_uncorrelated_joint.py": {
-      "local_sha256": "a0a3fa4cde7008f27880ea627e33b0bc04cc88849d1fe989a919a1a4ef5cbcde",
-      "status": "local-scientific-extension",
+      "local_sha256": "49c73c76649c2d6ae84112e42190a92a212ae9310c25c97de43eca1555c8a351",
+      "status": "locally-modified",
       "upstream_sha256": "05c55cd08dc43faff1e52b22473d478a0140da01ed31abf73787f91be4956fd7"
     },
     "fitting/anchored.py": {
@@ -237,8 +237,8 @@
       "upstream_sha256": "fe47b67f1a36be686890a5e6b22497d3e8ba24bacdecaed0c743fdd4db899673"
     },
     "fitting/cutoff_compactified.py": {
-      "local_sha256": "05bb91523d22297a27a5b8feb36855e2cccef609ee84d1e454230fa6c7ac6691",
-      "status": "relocated-source",
+      "local_sha256": "77d0dca1950b9426221ca35f165bdecf8e8748bfe2050c6b49be680ee9807e43",
+      "status": "locally-modified",
       "upstream_sha256": "4ae611dd048d35f10df08688cc39fabe3dd74a1124a4fdb4ffa998331bf6b2a6"
     },
     "fitting/cutoff_marginal.py": {
@@ -252,8 +252,8 @@
       "upstream_sha256": "fb96fb0ffb80bed78dd1ced566a66dcf1a019c1fd5d239c5f0d7bfb0c89769ca"
     },
     "fitting/empirical_bayes.py": {
-      "local_sha256": "f1c72870ec6fcd127f37577bbc98939615b2ef013f009232108baf4a7b0d5239",
-      "status": "local-scientific-extension",
+      "local_sha256": "3832f5833ef8bc60705dab54dc54e6db13318c521e1b515e74ee43be76176ae9",
+      "status": "locally-modified",
       "upstream_sha256": "6ccbcee496d85d2ea2d98ae8f23d3570937a005bc427303ad5bdd3d3d335c56f"
     },
     "fitting/gaussian_process.py": {
@@ -327,8 +327,8 @@
       "upstream_sha256": "b03a79ddf5d8a9503cfa9ee28b156dc8022ea656d042f88d7680472b59a64246"
     },
     "lambda_parameter/api.py": {
-      "local_sha256": "f0767f2607c6806fa9dd8c6d8d66dd990810903707289759f2a3ee18ae5c98ca",
-      "status": "relocated-source",
+      "local_sha256": "66932edd17ec507ba35b7a1c6fe15d3b39b6ca698971a48a00ce3deb367e11eb",
+      "status": "locally-modified",
       "upstream_sha256": "ec5cdd02ad054ad1376ae287d91c57e4e103c0a3f96cc8c9f360e7eae02b5827"
     },
     "lambda_parameter/beta.py": {
@@ -452,8 +452,8 @@
       "upstream_sha256": "056ffeca351a72bf4625cb5449af63303859f52d9084eba458b6439a7245f7fc"
     },
     "plotting/chiral_scale.py": {
-      "local_sha256": "a5c49a98975f8d526411996b3dd42ed3ca9664a02c2d95886528868b2bb58e1d",
-      "status": "local-scientific-extension",
+      "local_sha256": "fe051661dd0d05b7dd7fb6297d6b5c2399b382fcbe0a3754dd48c08ffe422955",
+      "status": "locally-modified",
       "upstream_sha256": "87b050a481622459c12cd1aa07d50ba8bd0d74bcaf83502104bedd7a56919625"
     },
     "plotting/collection.py": {
@@ -697,8 +697,8 @@
       "upstream_sha256": "1e739dad66588c4f7439a1d3133be38aa3a5e403502c7b67779298387087d482"
     },
     "stages/fv_pooling.py": {
-      "local_sha256": "1f175691feab551e1ffef081b56eef23b680f2c12ce21a4fc079f073d3c35aae",
-      "status": "relocated-source",
+      "local_sha256": "d556df2a877e1638561a9341c42e876b52411aea1363a92ffeb7301fe82397c7",
+      "status": "locally-modified",
       "upstream_sha256": "75246e5c1610fbcf9fbf6b2c4e4fd3dc38e2841625e2a21fa7034fcf8b40bb09"
     },
     "stages/height_model/production/InfiniteVolumeExtrapolation.json": {
@@ -1311,6 +1311,13 @@
       "status": "relocated-source",
       "upstream_sha256": "1ddfa27e61ffd2483fc67b731e15e96c7bc20151016d7e742f2b7695939420bd"
     },
+    "stages/statistics/slow_mode.py": {
+      "local_changes": "local imports; exact Toeplitz deficit calculation; bounded cache; calibration input validation",
+      "local_sha256": "9fd63198fec6ab6794f8d2bb376202ee1f32c618c9628653908aac8dce26bf46",
+      "status": "adapted-statistical-source",
+      "upstream_commit": "5d07b1d",
+      "upstream_sha256": "ef92c6a4ed9ad044232df48b036e59a27f36d50626bd73fd28d91339ff432fdb"
+    },
     "stages/tree_level/__init__.py": {
       "local_sha256": "0b676e86ae6aa74652c6842cf035fa01ddfbe73d64cf4687ca9f1f43ba0f4562",
       "status": "identical",
@@ -1657,13 +1664,47 @@
       "upstream_sha256": "7adaae3bf74118f089b5fa6a8c4cd1cefb59bd0bf01197fd18c8f7fba3d840ee"
     }
   },
+  "incremental_imports": [
+    {
+      "date": "2026-12-16",
+      "files": [
+        "stages/statistics/slow_mode.py"
+      ],
+      "scope": "Autocorrelation slow-tail and variance-deficit calibration only; unrelated fit updates not imported",
+      "upstream_commit": "5d07b1d"
+    },
+    {
+      "date": "2026-12-18",
+      "files": [
+        "core/uncertainty.py",
+        "fitting/_uncorrelated_joint.py",
+        "fitting/empirical_bayes.py",
+        "fitting/cutoff_compactified.py",
+        "stages/fv_pooling.py",
+        "chiral_scale/api.py",
+        "chiral_scale/averaging.py",
+        "chiral_scale/_numerics.py",
+        "plotting/chiral_scale.py"
+      ],
+      "scope": "Reviewed performance-only ports; no new statistical/physical model families, covariance policies or blinding changes",
+      "upstream_commit": "5d07b1d"
+    }
+  ],
   "local_changes": {
+    "chiral_scale/_numerics.py": "Report SD from the covariance already computed, avoiding a duplicate ancestry walk.",
+    "chiral_scale/api.py": "Reuse recorded scalar covariance for display/report only; scientific GVars unchanged.",
+    "chiral_scale/averaging.py": "Memoize detached fit/BAIC display records, retaining full original live ancestry.",
+    "core/uncertainty.py": "Re-export bounded batched moments; skip unrelated primary covariance rows using masked_dot.",
     "data/checkpoints.py": "Record vendored revision and manifest hash instead of nonexistent installed distribution metadata.",
-    "fitting/_uncorrelated_joint.py": "Retain original fit/Bruno-Sommer Q; add scalar pointwise residual diagnostics, without time-quadrature/count mixing.",
-    "fitting/empirical_bayes.py": "shared cutoff width in moment equations and propagated hyperparameter response; optimizer failure rejection and success/optimality, near-bound, unused-coordinate and iteration diagnostics (2026-12-04)",
+    "fitting/_uncorrelated_joint.py": "Port selected operator AD and omit unused Q inputs during EB inner iterations; preserve local traces and final Q.",
+    "fitting/cutoff_compactified.py": "Factor existing one-loop envelope into the upstream shape helper; same exact term.",
+    "fitting/empirical_bayes.py": "Port exact low-rank row covariance contractions/batched x derivatives and cache flat QR; retain local cutoff-prior policy, optimizer checks and 100 iterations.",
     "fitting/joint.py": "Retain coefficient traces and optional cutoff priors; add residual diagnostic metadata.",
     "fitting/model_average.py": "dimensionless PSD factorization of source covariance retained",
+    "lambda_parameter/api.py": "Cache exact blinded scalar marginal covariance for report/export; reuse existing regional diagonal. GVars, production integration and shared ancestry unchanged (2026-12-16).",
+    "plotting/chiral_scale.py": "Reuse saved candidate/average SDs in diagnostics; same figure values and bands.",
     "plotting/error_graph.py": "Preserve local figure layout; support normalization numerical source category.",
+    "stages/fv_pooling.py": "Port bounded row-tail rank search and per-ensemble factor allocation at unchanged tolerance.",
     "stages/joint.py": "local report wording retained",
     "stages/joint_average.py": "Preserve coefficient traces/positive evidence and carry pointwise scalar residual diagnostics into retained member evidence.",
     "stages/loop_model/production/JointInterpolationContinuum.json": "Add explicit abscissa=null and common_times=true to agree with new schema.",

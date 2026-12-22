@@ -249,7 +249,7 @@ class JointContinuumAnimation(Plot):
     observables: tuple[str,...] | None = None
     normalized: bool = False
     extend_to_zero: bool = True
-    perturbative_loops: tuple[int,...] = (1,2,3)
+    perturbative_loops: tuple[int,...] = (1,2,3,4)
     perturbative_range: tuple[float,float] | None = None
     show_data: bool = True
     thin: bool = True
@@ -456,11 +456,12 @@ class JointContinuumAnimation(Plot):
                 axis.set_ylim(ymin-padding,ymax+padding)
                 axis.set_xlim(min(row[2][0] for row in profiles),max(row[2][-1] for row in profiles))
                 limits=axis.get_xlim(),axis.get_ylim()
-                for loop in self.perturbative_loops:
+                from ._perturbative import known_loops, loop_label, loop_linestyle
+                for loop in known_loops(result.theory, self.perturbative_loops):
                     xx=np.linspace(*(self.perturbative_range or limits[0]),200)
                     yy=result.theory.over_g4(xx,loops=loop) if self.normalized else result.theory(xx,loops=loop)
-                    axis.plot(xx,yy,color='.4',linestyle={1:':',2:'--',3:'-.'}[loop],
-                              linewidth=style.line_width,label=f'{loop}-loop')
+                    axis.plot(xx,yy,color='.4',linestyle=loop_linestyle(loop, alternate=True),
+                              linewidth=style.line_width,label=loop_label(loop))
                 axis.set_xlim(limits[0]);axis.set_ylim(limits[1])
                 if legend:
                     axis.legend(frameon=False,fontsize=style.legend_size*.55,

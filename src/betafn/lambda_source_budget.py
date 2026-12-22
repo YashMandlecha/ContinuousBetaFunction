@@ -21,8 +21,12 @@ SYSTEMATIC_STUDIES = {
     'uv': 'Weak-coupling continuation',
     'perturbative': 'Perturbative truncation / scheme conversion',
 }
+# Every source category must be listed: the category table, legend and bars are built from it.
+# 'normalization numerics' = numerical-integration error of the one-loop normalization divisor
+# (shared GVar sources; present only with CORRECTION='one-loop-normalization').
 COLORS = {'statistical': '#003366', 'coefficient prior': '#777777',
-          'model spread': '#9467bd', 'assessed systematic': '#228b22'}
+          'model spread': '#9467bd', 'normalization numerics': '#c77c11',
+          'assessed systematic': '#228b22'}
 
 
 def _close(actual, expected, message):
@@ -38,10 +42,13 @@ def lambda_source_breakdown(result, partition):
     coordinates, using the same map as the final alpha covariance graph.
     Full source and regional covariance closure is required before reporting.
     """
-    from ._analysis_engine.strong_coupling.graph import _Linear, _archive_basis, _sparse
+    from .compact_source_budget import budget_workspace
 
     functions = result.functions
-    partition.check(functions)
+    workspace = budget_workspace(partition, functions)
+    cached = workspace.cached_breakdown(result)
+    if cached is not None:
+        return cached
     coordinates = functions.coordinates()
     value = result.gradient_flow.value  # already blinded
     mean = float(gv.mean(value))
@@ -51,20 +58,7 @@ def lambda_source_breakdown(result, partition):
     fluctuations = {key: -(region.integral - gv.mean(region.integral))
                     for key, region in zip(region_keys, result.regions)}
     fluctuations['total'] = (value - mean)/mean
-    linear = _Linear(fluctuations, coordinates)
-    positions = linear.positions(np.concatenate([_sparse(v)[0] for v in coordinates]))
-    archive = _archive_basis(coordinates, linear, positions)
-    coordinate_derivatives = np.zeros((len(coordinates), len(linear.index)))
-    for row, coordinate in zip(coordinate_derivatives, coordinates):
-        indices, derivative = _sparse(coordinate)
-        row[np.searchsorted(linear.index, indices)] = derivative
-    gradients = []
-    for key in (*region_keys, 'total'):
-        gradient = archive @ linear.rows[key][positions]
-        _close(gradient @ coordinate_derivatives, linear.rows[key],
-               'Lambda depends on sources outside this continuum partition')
-        gradients.append(gradient)
-    gradients = np.asarray(gradients)
+    gradients = workspace.space.responses(tuple(fluctuations.values()))
     _close(gradients[:-1].sum(axis=0), gradients[-1],
            'Regional responses do not reproduce the Lambda response')
 
@@ -103,11 +97,33 @@ def lambda_source_breakdown(result, partition):
         regions.append(dict(name=region.name, lower=region.lower, upper=region.upper,
                             relative_sd_percent=100*np.sqrt(max(regional[i, i], 0.)),
                             covariance_allocation_percent=100*regional[i].sum()/total if total else 0.))
+    # Welch--Satterthwaite: how many effective dof the TOTAL variance estimate
+    # carries, given each ensemble covariance's own dof (priors/model: known).
+    from .processing.covariance_uncertainty import welch_satterthwaite, coverage_factor, scale_mixture_interval
+    dofs = []
+    for group in partition.groups:
+        value = dict(group.attributes).get('covariance dof', 'inf') if group.kind == 'ensemble' else 'inf'
+        try:
+            dofs.append(float(value))
+        except ValueError:
+            dofs.append(float('inf'))
+    effective_dof = welch_satterthwaite(variances, dofs)
+    covariance_folding = dict(
+        effective_dof=effective_dof if np.isfinite(effective_dof) else 'inf',
+        coverage_factor_68=coverage_factor(effective_dof) if effective_dof > 2 else None,
+        coverage_factor_95=coverage_factor(effective_dof, .95) if effective_dof > 2 else None,
+        folded=any(np.isfinite(d) for d in dofs),
+        bayesian_interval=(scale_mixture_interval(variances, dofs)
+                           if any(np.isfinite(d) for d in dofs) and float(np.sum(variances)) > 0 else None),
+        note='Ensemble covariances carry fixed-b posterior-mean factors when folded; the SD is already '
+             'the posterior-mean SD. Multiply it by coverage_factor_68/95 for Student-t intervals; '
+             'bayesian_interval gives the exact scale-mixture half-widths (preferred). '
+             'When not folded (dof=inf) the factors are Gaussian.')
     denominators = np.sqrt(np.maximum(np.diag(regional), 0.))
     correlation = np.divide(regional, np.outer(denominators, denominators),
                             out=np.zeros_like(regional),
                             where=np.outer(denominators, denominators) > 0)
-    return dict(blinded=True, propagated_relative_variance=total,
+    breakdown = dict(blinded=True, propagated_relative_variance=total,
                 propagated_relative_sd_percent=100*np.sqrt(total), sources=rows, regions=regions,
                 reference_g2=float(result.reference_coupling), nf=functions.nf, nc=functions.nc,
                 integration_tolerance=result.configuration.tolerance,
@@ -119,11 +135,14 @@ def lambda_source_breakdown(result, partition):
                 regional_covariance=regional.tolist(), regional_correlation=correlation.tolist(),
                 source_region_covariance=covariance.tolist(),
                 source_variance_closure=float(variances.sum()-total),
+                covariance_estimation=covariance_folding,
                 policy='Independent source variances sum to the propagated Lambda variance. '
                        'Regional partial errors are correlated views of those same sources, '
                        'not additional uncertainties. Conditional on the selected models, '
                        'covariance estimate, model weights and empirical-Bayes treatment. '
                        'No unblinded normalization, integral means or blind factor are exported.')
+    workspace.save_breakdown(result, breakdown)
+    return breakdown
 
 
 def _systematic_rows(systematics):
@@ -212,10 +231,14 @@ def write_lambda_source_budget(result, partition, output_root, *, name, scheme,
     pd.DataFrame(cross).to_csv(root/f'{name}_source_by_region.csv', index=False)
     (root/f'{name}_error_budget.json').write_text(json.dumps(record, indent=2)+'\n')
 
+    unknown = {row['category'] for row in rows} - COLORS.keys()
+    if unknown:
+        raise ValueError(f'Lambda budget categories without a summary entry: {sorted(unknown)}')
     categories = []
     for category in COLORS:
         variance = sum(row['relative_variance'] for row in rows if row['category'] == category)
-        if category != 'assessed systematic' or assessed:
+        present = any(row['category'] == category for row in rows)
+        if (category != 'assessed systematic' or assessed) and (category != 'normalization numerics' or present):
             categories.append(dict(name=category.capitalize(), category=category,
                                    relative_sd_percent=100*np.sqrt(variance)))
     pd.DataFrame(categories).to_csv(root/f'{name}_error_categories.csv', index=False)

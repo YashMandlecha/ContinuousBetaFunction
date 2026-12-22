@@ -82,10 +82,11 @@ def render_average(plot: JointBetaVsCoupling, result: JointAverageResult, *,
                 for oi, op in enumerate(operators):
                     axis.plot([],[],color='.4',linestyle=('-', '--', ':', '-.')[oi%4],marker=('o','s','^','D')[oi%4],label=op)
             limits = axis.get_xlim(),axis.get_ylim()
-            for loop in plot.perturbative_loops:
+            from ._perturbative import known_loops, loop_label, loop_linestyle
+            for loop in known_loops(result.theory, plot.perturbative_loops):
                 x = np.linspace(*(plot.perturbative_range or (max(0.,limits[0][0]),limits[0][1])),200)
                 y = result.theory.over_g4(x,loops=loop) if plot.normalized else result.theory(x,loops=loop)
-                axis.plot(x,y,color='.4',linestyle={1:':',2:'--',3:'-'}[loop],label=f'{loop}-loop')
+                axis.plot(x,y,color='.4',linestyle=loop_linestyle(loop),label=loop_label(loop))
             axis.set_xlim(limits[0]); axis.set_ylim(limits[1])
             axis.set_title(_escape(f'{curve.region} / {curve.flow} / {curve.observable}',usetex=style.usetex),fontsize=style.label_size)
             _finish(axis,plot,style,legend)

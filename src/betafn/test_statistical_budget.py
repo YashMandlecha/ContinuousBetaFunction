@@ -96,6 +96,51 @@ def test_covariance_preserving_cache_invalidates_changed_beta(tmp_path):
     assert load_chiral_cache(replace(s.configuration,beta_extension=17.),f,tmp_path/'cache') is None
 
 
+def test_legacy_cache_survives_reporting_changes_but_rejects_scientific_changes(tmp_path,monkeypatch):
+    import json
+    from betafn import chiral_scale_cache as cache
+    from betafn._analysis_engine.fitting.source_covariance import source_covariance
+    _,s,p,_=fixture(tmp_path)
+    record_path=cache.save_chiral_cache(s,tmp_path/'cache',partition=p)
+    record=json.loads(record_path.read_text())
+    # Reproduce the original v1 key, including unrelated modules. Arrays and
+    # the jointly stored scale/continuum responses are exactly those saved.
+    record['contract']['schema']=1
+    record['contract']['implementation'].update({name:'previous-reporting-code'
+        for name in cache._NON_FIT_IMPLEMENTATION})
+    record['contract']['implementation']['_analysis_engine/plotting/figure.py']='previous-plot'
+    record['fingerprint']=cache._contract_digest(record['contract'])
+    legacy=record_path.parent.with_name(record['fingerprint'])
+    record_path.parent.rename(legacy)
+    (legacy/'record.json').write_text(json.dumps(record))
+    info={}
+    loaded=cache.load_chiral_cache(s.configuration,s.continuum,tmp_path/'cache',partition=p,diagnostics=info)
+    assert loaded is not None and info['status']=='hit' and info['legacy_dependency_key']
+    assert info['record']==str(legacy/'record.json')
+    def joint_values(result):
+        return (*result.continuum.coordinates(),result.t0_fm2,*result.central.members[0].parameters)
+    np.testing.assert_allclose(source_covariance(joint_values(loaded)),source_covariance(joint_values(s)),
+                               rtol=2e-5,atol=1e-16)
+    functions=s.continuum;curve=functions.curves[0];member=curve.members[0]
+    changed=replace(functions,curves=(replace(curve,members=(replace(member,
+        parameters=(member.parameters[0]*1.01,)),)),*functions.curves[1:]))
+    assert cache.load_chiral_cache(s.configuration,changed,tmp_path/'cache',diagnostics=info) is None
+    assert 'curves' in info['candidates'][0]['changed_sections']
+    assert cache.load_chiral_cache(replace(s.configuration,beta_extension=17.),functions,
+                                 tmp_path/'cache',partition=p,diagnostics=info) is None
+    assert 'configuration' in info['candidates'][0]['changed_sections']
+    from betafn._analysis_engine.strong_coupling.graph import ContinuumSourcePartition
+    changed_partition=ContinuumSourcePartition(p.groups,np.array([.6,.4])[:,None,None]
+        *p.covariances.sum(axis=0),p.mean)
+    assert cache.load_chiral_cache(s.configuration,functions,tmp_path/'cache',
+        partition=changed_partition,diagnostics=info) is None
+    assert 'source_partition' in info['candidates'][0]['changed_sections']
+    hashes=cache._implementation_hashes()
+    monkeypatch.setattr(cache,'_implementation_hashes',lambda:{**hashes,'scientific-model.py':'changed'})
+    assert cache.load_chiral_cache(s.configuration,functions,tmp_path/'cache',partition=p,diagnostics=info) is None
+    assert 'implementation' in info['candidates'][0]['changed_sections']
+
+
 def test_analytic_mixture_statistics_are_not_only_weighted_estimator(tmp_path):
     from betafn._analysis_engine.chiral_scale.averaging import _mixture
     from betafn._analysis_engine.strong_coupling import StrongCouplingInputs

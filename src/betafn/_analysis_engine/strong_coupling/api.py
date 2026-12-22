@@ -118,7 +118,9 @@ class StrongCouplingInputs:
             positive(value, name)
         if float(gv.mean(self.z_mass_gev)) <= 2*float(gv.mean(self.bottom_mass_gev)):
             raise StrongCouplingError('the Z scale must be above the bottom matching window')
-        _covariance(self.values)
+        # Validates the shared source space; kept, since the evaluation costs minutes
+        # for inputs with ~1e6 ancestors (replace() builds a new instance and recomputes).
+        object.__setattr__(self, '_joint_covariance', _covariance(self.values))
 
     @property
     def input_names(self):
@@ -175,7 +177,7 @@ class StrongCouplingInputs:
                     blinded=True, blind_id=self.normalization.blind_id, scheme='MSbar',
                     nf=self.nf, nc=self.nc, normalization_definition=self.normalization_definition,
                     names=list(self.input_names), mean=np.asarray(gv.mean(self.values)).tolist(),
-                    covariance=_covariance(self.values).tolist(), provenance=list(self.provenance),
+                    covariance=np.array(self._joint_covariance).tolist(), provenance=list(self.provenance),
                     uncertainty='Joint local Gaussian propagation; shared input covariance retained.')
 
     def save(self, path):
@@ -312,28 +314,54 @@ class StrongCouplingResult:
 
     def __repr__(self):return self.report()
 
-    def report(self):
+    def _joint_output_covariance(self):
+        """Covariance of (predictions..., radius, route difference) in ONE
+        primary-factor evaluation; the nearly cancelling route difference is
+        evaluated directly rather than from C_cc + C_dd - 2 C_cd."""
+        return _covariance((*(p.value for p in self.predictions), self.inputs.radius.fm,
+                            self.route_difference.value))
+
+    def report(self, covariance=None):
+        """covariance: optional output of _joint_output_covariance (avoids re-evaluation)."""
         p, x = self.configuration, self.inputs
+        # Formatting a GVar needs only its mean and SD. gvar's own SD costs
+        # O(n^2) in the number n of ancestral primaries (n ~ 1e6 here, minutes
+        # per value), so take all SDs from one evaluation through the exact
+        # primary factorization used for every exported covariance, then format.
+        C = self._joint_output_covariance() if covariance is None else np.asarray(covariance, float)
+        names = [q.observable for q in self.predictions]
+        i = {name: names.index(name) for name in ('alpha_s_mz', 'alpha_s_mz_direct',
+                                                    'alpha_s_complex_pole', 'alpha_s_complex_pole_direct')}
+        c, d = i['alpha_s_mz'], i['alpha_s_mz_direct']
+        e, f = i['alpha_s_complex_pole'], i['alpha_s_complex_pole_direct']
+        variances = (C[-2, -2], C[c, c], C[d, d], C[e, e], C[f, f], C[-1, -1])
+        shown = (x.radius.fm, self.alpha_s_mz.value, self.alpha_s_mz_direct.value,
+                 self.value('alpha_s_complex_pole').value,
+                 self.value('alpha_s_complex_pole_direct').value, self.route_difference.value)
+        display = gv.gvar_factory()  # private store: adds nothing to the analysis store
+        radius, mz, mz_direct, pole, pole_direct, difference = (
+            display(float(gv.mean(v)), float(np.sqrt(max(float(var), 0.)))) for v, var in zip(shown, variances))
         return '\n'.join((
             f'BLINDED alpha_MSbar^(5)(MZ); blind ID={x.normalization.blind_id}',
-            f'Calibrated smearing radius {x.radius.definition} = {x.radius.fm} fm; nf=4 -> 5.',
+            f'Calibrated smearing radius {x.radius.definition} = {radius} fm; nf=4 -> 5.',
             f'{p.loops}-loop running / {p.loops-1}-loop matching; mu_b/mb(mb)={p.bottom_scale_ratio:g}.',
-            f'Conventional MZ={x.z_mass_gev} GeV: coupling route {self.alpha_s_mz.value}; direct Lambda route {self.alpha_s_mz_direct.value}.',
-            f'Complex-pole MZ={x.complex_pole_mass_gev} GeV: coupling route {self.value("alpha_s_complex_pole").value}; direct Lambda route {self.value("alpha_s_complex_pole_direct").value}.',
-            f'Correlated direct-minus-coupling difference: {self.route_difference.value}.',
+            f'Conventional MZ={x.z_mass_gev} GeV: coupling route {mz}; direct Lambda route {mz_direct}.',
+            f'Complex-pole MZ={x.complex_pole_mass_gev} GeV: coupling route {pole}; direct Lambda route {pole_direct}.',
+            f'Correlated direct-minus-coupling difference: {difference}.',
             'Errors propagate the supplied joint inputs. Perturbative scenarios are separate.',
             'The inherited Lambda blind acts nonlinearly on alpha_s; no unblinding is performed.'))
 
     def to_record(self):
         values = tuple(p.value for p in self.predictions)
+        joint = self._joint_output_covariance()
         return dict(schema='betafn._analysis_engine.blinded-strong-coupling-result', version=1, blinded=True,
                     blind_id=self.inputs.normalization.blind_id, scheme='MSbar', nf=5, nc=3,
                     plan=asdict(self.configuration), inputs=self.inputs.to_record(),
                     names=[p.observable for p in self.predictions], units=[p.units for p in self.predictions],
-                    mean=np.asarray(gv.mean(values)).tolist(), covariance=_covariance(values).tolist(),
+                    mean=np.asarray(gv.mean(values)).tolist(), covariance=joint[:-2, :-2].tolist(),
                     backend=dict(qcdevol=qcdevol.__version__, gvar=gv.__version__, numpy=np.__version__),
                     lambda_route='RunDec Eq.35 / CRunDec3.1 DecLambdaUp, matching at mb(mb)',
-                    report=self.report())
+                    report=self.report(joint))
 
     def save(self, path):_save(path, self.to_record())
 

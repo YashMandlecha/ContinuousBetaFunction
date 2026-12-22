@@ -6,6 +6,8 @@ Bruno--Sommer diagonal loss. Estimated likelihood covariance is held fixed.
 """
 from __future__ import annotations
 from dataclasses import dataclass
+from functools import cached_property
+import json
 import hashlib
 import numpy as np
 import gvar as gv
@@ -57,6 +59,14 @@ class ChiralScaleAverageResult:
     # How the common weighting metric was built (ChiralScaleModelAverage.weighting).
     weighting: str = ''
 
+    @cached_property
+    def _display_moments(self):
+        from ..core.uncertainty import standard_deviations
+        mean=float(gv.mean(self.t0_fm2))
+        sd=float(standard_deviations([[self.t0_fm2]])[0][0])
+        radius=np.sqrt(8*mean)
+        return mean,sd,float(radius),float(4/radius*sd)
+
     @property
     def sqrt_t0_fm(self):return gv.sqrt(self.t0_fm2)
 
@@ -73,7 +83,9 @@ class ChiralScaleAverageResult:
         return ChiralScaleResult.smearing_radius_at_w0_fm(self,scales)
 
     def report(self):
-        return (f'Conditional BAIC average t0 = {self.t0_fm2} fm^2\n'
+        mean,sd,_,_=self._display_moments
+        display=gv.gvar_factory()(mean,sd)
+        return (f'Conditional BAIC average t0 = {display} fm^2\n'
                 f'{len(self.members)} candidates; within-model SD={self.within_model_sd_fm2:.6g}; '
                 f'between-model SD={self.between_model_sd_fm2:.6g} fm^2\n'
                 + (f'{len(self.excluded)} candidates excluded by a declared adequacy rule: '
@@ -82,9 +94,13 @@ class ChiralScaleAverageResult:
                 + 'Weights and common estimated covariance fixed for propagation; '
                 'no calibrated average Q or total systematic uncertainty.')
 
-    def to_record(self):
-        return dict(schema_version=1,status='conditional BAIC mixture',t0_fm2=record([self.t0_fm2]),
-            smearing_radius_fm=record([self.smearing_radius_fm]),
+    @cached_property
+    def _display_record_json(self):
+        mean,sd,radius,radius_sd=self._display_moments
+        def marginal(center,error):
+            return dict(mean=[center],sdev=[error],covariance=[[error**2]])
+        result=dict(schema_version=1,status='conditional BAIC mixture',t0_fm2=marginal(mean,sd),
+            smearing_radius_fm=marginal(radius,radius_sd),
             smearing_radius_definition=self.smearing_radius_definition,
             weights=list(self.weights),prior_probabilities=list(self.prior_probabilities),
             scores=[dict(criterion=x.criterion.value,score=x.score,detail=x.detail) for x in self.weight_evidence],
@@ -94,6 +110,11 @@ class ChiralScaleAverageResult:
             excluded=[dict(index=x.index,residual_dof=x.residual_dof,reason=x.reason,low_fm2=x.plan.low_fm2,
                            cutoff=x.plan.cutoff,power_family=x.plan.power_family) for x in self.excluded],
             limitation='Information-criterion approximation, not exact Bayesian evidence or PPIC; nonlinear reweighting and omitted theory errors remain separate.')
+        return json.dumps(result,allow_nan=False)
+
+    def to_record(self):
+        """Detached display snapshot; never replace the live scientific GVars."""
+        return json.loads(self._display_record_json)
 
 
 def _mixture(values,weights):
@@ -243,7 +264,26 @@ class ChiralScaleModelAverage:
         if workers>1 and beta.curve is None:
             raise ChiralScaleError('parallel candidates require a beta curve built from continuum functions')
         progress = Progress(verbosity, 'Chiral scale', len(self.plans), unit='candidates')
-        ref=self.reference_plan
+        covariance,weighting,digest,kept_indices,metrics=self._prepare(
+            physical,beta,masses,coefficients,weighting_covariance)
+        if workers==1:
+            def serial():
+                for plan,metric in zip(self.plans,metrics):
+                    try:
+                        yield ChiralScaleCalculation(plan).run(physical,beta,masses=masses,coefficients=coefficients,
+                                                               weighting_covariance=metric)
+                    except ChiralScaleError as error:
+                        yield error
+            outcomes=serial()
+        else:
+            from ._parallel import run_candidates
+            progress.message(f'{workers} workers')
+            outcomes=run_candidates(self.plans,metrics,physical,beta,masses,coefficients,
+                                    workers=workers,on_wait=progress.waiting)
+        return self._assemble(outcomes,covariance,weighting,digest,kept_indices,progress)
+
+    def _prepare(self, physical, beta, masses, coefficients, weighting_covariance):
+        """Common metric, its digest and each candidate's kept rows and metric block."""
         p=self._reference_problem(physical,beta,masses,coefficients)
         if weighting_covariance is None:
             covariance=self._pilot(p) if self.physical_weight_shrinkage is None else self._physical_weight(p)
@@ -259,26 +299,16 @@ class ChiralScaleModelAverage:
             try:covariance_factor(covariance)
             except ValueError as error:raise ChiralScaleError(str(error)) from error
         digest=hashlib.sha256(np.asarray(covariance,dtype='<f8').tobytes()).hexdigest()
-        members=[];failures=[];evidence=[]
         kept_indices=[]
         for plan in self.plans:
             kept=np.flatnonzero((p.ts>=plan.low_fm2)&(p.ts<=plan.high_fm2))
             kept_indices.append(np.r_[np.arange(p.n),np.concatenate([p.n+e*p.nt+kept for e in range(p.n)])])
         metrics=tuple(covariance[np.ix_(ix,ix)] for ix in kept_indices)
-        if workers==1:
-            def serial():
-                for plan,metric in zip(self.plans,metrics):
-                    try:
-                        yield ChiralScaleCalculation(plan).run(physical,beta,masses=masses,coefficients=coefficients,
-                                                               weighting_covariance=metric)
-                    except ChiralScaleError as error:
-                        yield error
-            outcomes=serial()
-        else:
-            from ._parallel import run_candidates
-            progress.message(f'{workers} workers')
-            outcomes=run_candidates(self.plans,metrics,physical,beta,masses,coefficients,
-                                    workers=workers,on_wait=progress.waiting)
+        return covariance,weighting,digest,kept_indices,metrics
+
+    def _assemble(self, outcomes, covariance, weighting, digest, kept_indices, progress):
+        """BAIC average from the candidates' results or typed failures, in plan order."""
+        members=[];failures=[];evidence=[]
         for j,(plan,ix,member) in enumerate(zip(self.plans,kept_indices,outcomes)):
             try:
                 if isinstance(member,ChiralScaleError):raise member
@@ -303,3 +333,45 @@ class ChiralScaleModelAverage:
         average,within,between=_mixture([m.t0_fm2 for m in members],weights)
         return ChiralScaleAverageResult(average,tuple(members),weights,tuple(priors/priors.sum()),tuple(evidence),digest,
                                         float(within),float(between),excluded,weighting)
+
+
+def run_pooled(jobs, physical: PhysicalFlowData, beta: MasslessBeta, masses: MassInputs,
+               coefficients: EnergyCoefficients | None = None, *, workers: int,
+               verbosity: int = 0) -> list[ChiralScaleAverageResult]:
+    """Fit the candidates of several model averages in ONE process pool.
+
+    jobs is a sequence of (model, weighting_covariance or None, label). Scheduling
+    only: each candidate is the identical task model.run(..., workers=workers)
+    would send (same reduced basis, plan and metric block), and each average is
+    assembled exactly as run() assembles it. Sharing the pool lets the next
+    scenario's candidates fill workers that would otherwise idle at the end of
+    each scenario. Results are returned in job order.
+    """
+    from itertools import islice
+    from ._parallel import run_candidates
+    validate_verbosity(verbosity)
+    validate_workers(workers)
+    if workers<2:
+        raise ChiralScaleError('a pooled run needs at least two workers; use run() serially')
+    if beta.curve is None:
+        raise ChiralScaleError('parallel candidates require a beta curve built from continuum functions')
+    jobs=tuple(jobs)
+    prepared=[model._prepare(physical,beta,masses,coefficients,weighting)
+              for model,weighting,_ in jobs]
+    plans=tuple(plan for model,_,_ in jobs for plan in model.plans)
+    metrics=tuple(metric for prep in prepared for metric in prep[4])
+    announce=Progress(verbosity,'Chiral scale')
+    announce.message(f'{len(plans)} candidates of {len(jobs)} scenarios in one pool of {workers} workers')
+    state={'progress':announce}
+    outcomes=run_candidates(plans,metrics,physical,beta,masses,coefficients,workers=workers,
+                            on_wait=lambda:state['progress'].waiting())
+    results=[]
+    try:
+        for (model,_,label),(covariance,weighting,digest,kept_indices,_) in zip(jobs,prepared):
+            announce.message(label)
+            state['progress']=progress=Progress(verbosity,'Chiral scale',len(model.plans),unit='candidates')
+            results.append(model._assemble(islice(outcomes,len(model.plans)),covariance,weighting,
+                                           digest,kept_indices,progress))
+    finally:
+        outcomes.close()
+    return results

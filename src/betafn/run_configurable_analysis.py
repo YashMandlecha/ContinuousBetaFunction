@@ -56,12 +56,13 @@ def compile_cells(notebook, overrides):
     prepared = []
     for cell in cells:
         tree = cell_tree(cell)
-        if cell['id'] in CONTROL_IDS:
+        if cell['id'] in CONTROL_IDS or any(name in overrides for name in EXTRA_OPTIONS):
             # Substitute top-level option assignments only; never rewrite function bodies.
             for node in tree.body:
                 if isinstance(node, ast.Assign) and len(node.targets)==1:
                     target=node.targets[0]
-                    if isinstance(target, ast.Name) and target.id in overrides:
+                    if (isinstance(target, ast.Name) and target.id in overrides
+                            and (cell['id'] in CONTROL_IDS or target.id in EXTRA_OPTIONS)):
                         replacement=ast.parse(f"_RUN_OVERRIDES[{target.id!r}]",mode='eval').body
                         if target.id in ('COMPACTIFIED_OPTIONS', 'ONE_LOOP_PROCESSING_OPTIONS'):
                             # A worker-only or checkpoint-only override must not
@@ -69,7 +70,7 @@ def compile_cells(notebook, overrides):
                             node.value=ast.Dict(keys=[None,None],values=[node.value,replacement])
                         else:
                             node.value=replacement
-                    elif isinstance(target, ast.Tuple):
+                    elif cell['id'] in CONTROL_IDS and isinstance(target, ast.Tuple):
                         if any(isinstance(t,ast.Name) and t.id in overrides for t in target.elts):
                             if not isinstance(node.value,ast.Tuple):
                                 raise ValueError('Unsupported tuple option assignment')
@@ -116,9 +117,13 @@ def main(argv=None):
     parser.add_argument('--data-dir',type=Path)
     parser.add_argument('--output-dir',type=Path)
     parser.add_argument('--validate-only',action='store_true')
+    parser.add_argument('--export-covariance-study',type=Path,
+                        help='Export current compactified settings; validate only, never fit')
     parser.add_argument('--workers', type=int, help='Default workers per stage; SLURM allocation by default, 1 locally')
     parser.add_argument('--toolkit-root', type=Path)
     args=parser.parse_args(argv)
+    if args.export_covariance_study:
+        args.validate_only=True
     overrides=json.loads(args.config.read_text()) if args.config else {}
     if not isinstance(overrides,dict):parser.error('JSON configuration must be an object')
     if args.data_dir:overrides['DATA_DIR']=args.data_dir
@@ -130,6 +135,9 @@ def main(argv=None):
     # A notebook may be saved with an interactive scan enabled. Batch execution
     # requires an explicit JSON opt-in for its additional nonlinear fit grid.
     overrides.setdefault('RUN_LAMBDA_SYSTEMATICS',False)
+    # Slide exports are independent of the scientific diagnostics. Request
+    # them explicitly in a batch config; all standard analysis plots remain.
+    overrides.setdefault('RUN_PRESENTATION_PLOTS',False)
     for key in PATH_OPTIONS & overrides.keys():
         if overrides[key] is not None:
             overrides[key]=Path(overrides[key]).expanduser().resolve()
@@ -149,8 +157,12 @@ def main(argv=None):
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
     payload=NOTEBOOK.read_bytes()
-    prepared=compile_cells(json.loads(payload),overrides)
-    namespace={'__name__':'__main__','_RUN_OVERRIDES':overrides,'_VALIDATE_ONLY':args.validate_only}
+    notebook=json.loads(payload)
+    prepared=compile_cells(notebook,overrides)
+    cell_sources={cell['id']:''.join(cell['source']) for cell in notebook['cells']
+                  if cell['cell_type']=='code'}
+    del notebook  # Large embedded figures are not part of batch execution.
+    namespace={'__name__':'__main__','_RUN_OVERRIDES':overrides,'_VALIDATE_ONLY':args.validate_only,'_BATCH_MODE':True}
     from .run_records import RunRecorder
     recorder=RunRecorder(NOTEBOOK)
     original_cwd=Path.cwd()
@@ -159,10 +171,11 @@ def main(argv=None):
     try:
         os.chdir(NOTEBOOK.parent)
         for cell_id,code in prepared:
-            if args.validate_only and cell_id not in CONTROL_IDS:
+            if args.validate_only and cell_id not in CONTROL_IDS and not (
+                    args.export_covariance_study and cell_id=='880a3a98'):
                 continue
             print(f'[CELL START] {cell_id}',flush=True)
-            source=''.join(next(c for c in json.loads(payload)['cells'] if c.get('id')==cell_id)['source'])
+            source=cell_sources[cell_id]
             if not args.validate_only:recorder.begin(namespace,cell_id,source)
             try:
                 exec(code,namespace)
@@ -176,6 +189,18 @@ def main(argv=None):
             if cell_id==CONTROL_IDS[-1]:
                 apply_worker_budget(namespace, workers, cpu_budget)
                 validate_candidates(namespace)
+                if args.export_covariance_study:
+                    if namespace['ANALYSIS_METHOD']!='compactified':
+                        raise ValueError('Paired Lambda study currently supports the compactified route')
+                    from .run_covariance_study import export_study
+                    export_study(args.export_covariance_study,namespace['config'],
+                        compactified_options=namespace['COMPACTIFIED_OPTIONS'],
+                        windows=namespace['COMPACTIFIED_FLOW_WINDOWS'],flow=namespace['FLOW'],
+                        operators=namespace['OBSERVABLES'],couplings=namespace['COUPLINGS'],
+                        reference_g2=namespace['G2_T0'],
+                        tolerance=namespace['COMPACTIFIED_LAMBDA_TOLERANCE'],
+                        blind_identity=namespace['SHARED_LAMBDA_BLIND_ID'])
+                    print(f'Exported paired covariance study: {args.export_covariance_study}',flush=True)
                 if not Path(namespace['DATA_DIR']).is_dir():
                     raise FileNotFoundError(f"Dataset directory missing: {namespace['DATA_DIR']}")
                 if not args.validate_only:

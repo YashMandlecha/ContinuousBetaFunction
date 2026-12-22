@@ -17,6 +17,7 @@ from .encoding import PlotEncodings
 from ..theory import PerturbativeBetaFunction, PerturbativeError
 from ._selection import _select_series
 from .style import PlotStyle
+from ._perturbative import loop_label
 
 if TYPE_CHECKING:
     from matplotlib.figure import Figure
@@ -195,8 +196,8 @@ def _render_processed(
             for curve in references:
                 line, = axis.plot(
                     curve.x, curve.y, color="0.15", linewidth=style.line_width * 1.25,
-                    linestyle={1: ":", 2: "--", 3: "-"}[curve.loops], zorder=4,
-                    label=curve.label or f"{curve.loops}-loop", marker="o" if len(curve.x) == 1 else None,
+                    linestyle={1: ":", 2: "--", 3: "-", 4: (0, (5, 1.5, 1, 1.5, 1, 1.5))}[curve.loops], zorder=4,
+                    label=curve.label or loop_label(curve.loops), marker="o" if len(curve.x) == 1 else None,
                 )
                 reference_handles.append(line)
             if references:

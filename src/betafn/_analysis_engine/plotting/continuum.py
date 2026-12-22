@@ -296,7 +296,7 @@ class ContinuumBetaVsCoupling(Plot):
     flows: tuple[str,...] | None = None
     observables: tuple[str,...] | None = None
     uncertainty: str = 'statistical'
-    perturbative_loops: tuple[int,...] = (1,2,3)
+    perturbative_loops: tuple[int,...] = (1,2,3,4)
     perturbative_range: tuple[float,float] | None = None
     source: ContinuumResult | None = None
     normalized: ClassVar[bool] = False
@@ -334,11 +334,12 @@ class ContinuumBetaVsCoupling(Plot):
                     y = y/x**2; error = error/x**2 if error is not None else None
                 _band(axis,x,y,f'C{i%10}',style,_escape(f'{c.region}/{c.flow}/{c.observable}',usetex=style.usetex),error=error)
             limits = axis.get_xlim(),axis.get_ylim()
-            for loop in self.perturbative_loops:
+            from ._perturbative import known_loops, loop_label, loop_linestyle
+            theory = result.source.theory
+            for loop in known_loops(theory, self.perturbative_loops):
                 x = np.linspace(*(self.perturbative_range or (max(0.,limits[0][0]),limits[0][1])),200)
-                theory = result.source.theory
                 y = theory.over_g4(x,loops=loop) if self.normalized else theory(x,loops=loop)
-                axis.plot(x,y,color='.25',linestyle={1:':',2:'--',3:'-'}[loop],label=f'{loop}-loop')
+                axis.plot(x,y,color='.25',linestyle=loop_linestyle(loop),label=loop_label(loop))
             axis.set_xlim(limits[0]);axis.set_ylim(limits[1])
             _finish(axis,self,style,legend)
         return figure
@@ -418,7 +419,7 @@ class JointBetaVsCoupling(Plot):
     max_points: int = 18
     show_data: bool = True
     show_continuum: bool = True
-    perturbative_loops: tuple[int,...] = (1,2,3)
+    perturbative_loops: tuple[int,...] = (1,2,3,4)
     perturbative_range: tuple[float,float] | None = None
     source: JointResult | None = None
     mixture_probability: float | None = None
@@ -547,7 +548,7 @@ class JointBetaVsCoupling(Plot):
                             mean, sigma = np.asarray(gv.mean(yref),dtype=float), standard_deviations([yref])[0]
                             band = axis.fill_between(xref,mean-sigma,mean+sigma,color='.5',alpha=_BAND,linewidth=0)
                             yref = mean
-                        line, = axis.plot(xref,yref,color='.3',linestyle={1:':',2:'--',3:'-'}[order],label=label,
+                        line, = axis.plot(xref,yref,color='.3',linestyle={1:':',2:'--',3:'-',4:(0,(5,1.5,1,1.5,1,1.5))}[order],label=label,
                                           linewidth=_CENTRAL if band is not None else style.line_width,
                                           marker='o' if len(xref)==1 else None)
                         perturbative.append(line)
@@ -561,7 +562,8 @@ class JointBetaVsCoupling(Plot):
                 own = own if hasattr(own, 'perturbative') else None
                 if own is not None and self.normalized:
                     raise PlottingError(f'beta/g^4 is not defined for the {own.name} channel')
-                for loop in self.perturbative_loops if callable(result.theory) else ():
+                from ._perturbative import known_loops, loop_label, loop_linestyle
+                for loop in known_loops(result.theory, self.perturbative_loops) if callable(result.theory) else ():
                     if own is not None and loop > own.known_loops:
                         continue
                     xref = np.linspace(*(self.perturbative_range or (max(0.,limits[0][0]),limits[0][1])),200)
@@ -569,7 +571,7 @@ class JointBetaVsCoupling(Plot):
                             result.theory.over_g4(xref,loops=loop) if self.normalized else result.theory(xref,loops=loop))
                     # Below the fits' central lines (zorder 2), above their bands (1): the continuum's extension
                     # toward g^2 = 0 runs along the loop curves and stays visible.
-                    line, = axis.plot(xref,yref,color='.3',linestyle={1:':',2:'--',3:'-'}[loop],label=f'{loop}-loop',
+                    line, = axis.plot(xref,yref,color='.3',linestyle=loop_linestyle(loop),label=loop_label(loop),
                                       linewidth=style.line_width,zorder=1.5)
                     perturbative.append(line)
                 axis.set_xlim(limits[0]);axis.set_ylim(limits[1])

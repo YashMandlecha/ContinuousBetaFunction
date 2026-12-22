@@ -115,7 +115,9 @@ class EnergyDensityCoupling(CouplingScheme):
     coupling_symbol: ClassVar[str] = r"g_{\mathrm{GF}}^2"
     beta_symbol: ClassVar[str] = r"\beta_{\mathrm{GF}}"
     reference_title: ClassVar[str] = "GF perturbation theory"
-    known_loops: ClassVar[int] = 3
+    # Four loops for SU(3) at tabulated nf (theory/four_loop_gf.py); the
+    # reference curves keep only the orders the theory object provides.
+    known_loops: ClassVar[int] = 4
 
     def histories(self, observable: str) -> tuple[str, ...]:
         return (observable,)

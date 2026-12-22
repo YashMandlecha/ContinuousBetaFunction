@@ -95,8 +95,25 @@ def _exact_one_loop_processing_record(bf, gf, *, flow, operators, couplings):
     return SimpleNamespace(source=SimpleNamespace(ensembles=tuple(ensembles)))
 
 
-def project_native_iv(bf, gf, *, flow, operators, couplings, exact_one_loop_cutoff=False):
-    """Translate values only. Never infer/rebuild covariance from marginal errors."""
+def _scaled(value, factor):
+    """mean + S (value - mean): linear, keeps every correlation, variance x S^2."""
+    return value if factor == 1 else gv.mean(value) + factor * (value - gv.mean(value))
+
+
+def project_native_iv(bf, gf, *, flow, operators, couplings, exact_one_loop_cutoff=False,
+                      input_scale=None):
+    """Translate values only. Never infer/rebuild covariance from marginal errors.
+
+    ``input_scale``: optional {operator: S} (or one float) Birge factor >= 1
+    applied linearly to every IV g2 and beta of that operator (joint-fit
+    second pass, see ``run_joint_analysis(birge_second_pass=True)``).
+    """
+    if input_scale is None:
+        input_scale = {}
+    elif not isinstance(input_scale, dict):
+        input_scale = {op: float(input_scale) for op in operators}
+    if any(not np.isfinite(v) or v < 1 for v in input_scale.values()):
+        raise ValueError('Joint input scale factors must be finite and >= 1')
     from betafn._analysis_engine.stages.differentiation import DerivativePoint, DerivativeResult
     class NativeIVProjection(gf.InfiniteVolumeResult):
         def report(self):
@@ -109,8 +126,9 @@ def project_native_iv(bf, gf, *, flow, operators, couplings, exact_one_loop_cuto
         for op in operators:
             g=bf.iv_fits[coupling]['g2'][flow][op]
             b=bf.iv_fits[coupling]['beta'][flow][op]
-            gm={float(t):bf.infinite_volume.model.evaluate(0.,p) for t,p in g.items()}
-            bm={float(t):bf.infinite_volume.model.evaluate(0.,p) for t,p in b.items()}
+            factor=float(input_scale.get(op,1.))
+            gm={float(t):_scaled(bf.infinite_volume.model.evaluate(0.,p),factor) for t,p in g.items()}
+            bm={float(t):_scaled(bf.infinite_volume.model.evaluate(0.,p),factor) for t,p in b.items()}
             if len(gm)!=len(g) or len(bm)!=len(b):
                 raise ValueError('Duplicate numeric IV flow times')
             times=tuple(sorted(set(gm)&set(bm)))
@@ -124,6 +142,17 @@ def project_native_iv(bf, gf, *, flow, operators, couplings, exact_one_loop_cuto
     provenance = (_exact_one_loop_processing_record(bf, gf, flow=flow,
                   operators=operators, couplings=couplings) if exact_one_loop_cutoff else bf)
     return NativeIVProjection(NativeIVDescription(),provenance,tuple(trajectories),())
+
+
+def check_four_loop_matching(configuration, theory):
+    """Every four-loop-matched continuum must carry this theory's b3^GF."""
+    for model in configuration.model.models:
+        continuum = getattr(model, 'continuum', model)
+        if getattr(continuum, 'matching_loops', 0) == 4:
+            expected = theory.four_loop_coefficient
+            if expected is None or not np.isclose(continuum.four_loop_coefficient, expected, rtol=1e-12, atol=0):
+                raise ValueError(f'four-loop matched model does not carry b3^GF for nf={theory.nf}; '
+                                 'pass nf to make_joint_configuration')
 
 
 def make_joint_configuration(gf, *, windows, degrees=(5,), pole_scales=(8.,),
@@ -142,12 +171,21 @@ def make_joint_configuration(gf, *, windows, degrees=(5,), pole_scales=(8.,),
                              model_priors=None, window_priors=None, time_coordinate='time',
                              explicit_models=None, checkpoint_path=None,
                              load_checkpoint=False, save_checkpoint=False,
-                             flow='wilson', operators=('p','c','s')):
+                             flow='wilson', operators=('p','c','s'), nf=4, nc=3):
     # This route feeds the Lambda integral directly. Its universal one- and
     # two-loop coefficients must therefore remain exact even though the newer
     # compactified constructor also permits one-loop-only exploratory fits.
-    if matching_loops not in (2,3):
-        raise ValueError('matching_loops must be 2 or 3 for the joint Lambda analysis')
+    if matching_loops not in (2,3,4):
+        raise ValueError('matching_loops must be 2, 3 or 4 for the joint Lambda analysis')
+    # matching_loops=4 also fixes b3^GF (theory/four_loop_gf.py) for this nf;
+    # run_joint_analysis re-checks it against the analysed ensemble's nf.
+    four_loop = None
+    if matching_loops == 4:
+        four_loop = gf.PerturbativeBetaFunction(nf=int(nf), nc=int(nc)).four_loop_coefficient
+        if four_loop is None:
+            raise ValueError(f'no four-loop GF coefficient is available for nf={nf}, nc={nc}')
+        if positive_four_loop:
+            raise ValueError('positive_four_loop constrains a fitted four-loop coefficient; it is fixed with matching_loops=4')
     if prior_mode not in ('none','fixed','empirical_bayes'):
         raise ValueError('prior_mode must be none, fixed, or empirical_bayes')
     if cutoff_prior_width is not None and (not np.isfinite(cutoff_prior_width) or cutoff_prior_width<=0):
@@ -181,7 +219,8 @@ def make_joint_configuration(gf, *, windows, degrees=(5,), pole_scales=(8.,),
                         prior_basis=prior_basis,empirical_bayes=prior_mode=='empirical_bayes',
                         free_basis=free_basis,prior_start=prior_start,
                         positive_four_loop=positive_four_loop,
-                        empirical_bayes_decay=empirical_bayes_decay)
+                        empirical_bayes_decay=empirical_bayes_decay,
+                        four_loop_coefficient=four_loop)
             if prior_basis=='smooth':
                 kwargs.update(smooth_scale=smooth_scale,smooth_range=smooth_range,smooth_ridge=smooth_ridge,
                               taylor_orders=taylor_orders,taylor_width=taylor_width if taylor_orders else None)
@@ -253,19 +292,64 @@ def build_explicit_joint_models(specifications):
     return tuple(out)
 
 
-def run_joint_analysis(bf,gf,configuration,*,flow,operators,couplings):
+def joint_birge_factors(result):
+    """Per-operator S = sqrt(max(1, loss/E[loss])) from a completed joint fit.
+
+    loss/E[loss] is the generalized (Bruno--Sommer) statistic of each member,
+    weight-averaged over model members.  For a common-continuum fit the single
+    curve's factor applies to all of its operators.
+    """
+    factors, rows = {}, []
+    for curve in result.curves:
+        ratio = float(sum(w * m.evidence.quality.normalized_statistic
+                          for m, w in zip(curve.members, curve.weights)))
+        q = float(sum(w * m.evidence.quality.q_value for m, w in zip(curve.members, curve.weights)))
+        factor = float(np.sqrt(max(1.0, ratio)))
+        targets = curve.observables if curve.observable == 'common' else (curve.observable,)
+        for op in targets:
+            factors[op] = max(factor, factors.get(op, 1.0))
+        rows.append(dict(observable=curve.observable, loss_over_expected=ratio, Q=q, scale_factor=factor))
+    return factors, rows
+
+
+def run_joint_analysis(bf,gf,configuration,*,flow,operators,couplings,
+                       input_scale=None,birge_second_pass=False,verbosity=1):
+    """Joint compactified fit.  ``birge_second_pass=True``: if loss/E[loss] > 1,
+    refit once with every IV input of that operator widened by S=sqrt(loss/E[loss])
+    (PDG/Birge), so that parameter, Lambda and t0 errors reflect the observed
+    misfit while all correlations and the EB hyperparameter response are kept.
+    The factors and the first-pass quality are attached as ``result.birge``."""
+    if birge_second_pass and input_scale is not None:
+        raise ValueError('Give explicit input_scale OR birge_second_pass, not both')
+    if birge_second_pass:
+        first = run_joint_analysis(bf,gf,configuration,flow=flow,operators=operators,couplings=couplings)
+        factors, rows = joint_birge_factors(first)
+        if verbosity:
+            for row in rows:
+                print(f"[joint Birge] {row['observable']}: loss/E[loss]={row['loss_over_expected']:.3f}, "
+                      f"Q={row['Q']:.3g} -> S={row['scale_factor']:.3f}", flush=True)
+        if all(f <= 1.0 for f in factors.values()):
+            object.__setattr__(first, 'birge', dict(factors=factors, first_pass=rows, refit=False))
+            return first
+        second = run_joint_analysis(bf,gf,configuration,flow=flow,operators=operators,
+                                    couplings=couplings,input_scale=factors)
+        _, after = joint_birge_factors(second)
+        object.__setattr__(second, 'birge', dict(factors=factors, first_pass=rows, second_pass=after, refit=True,
+            note='IV inputs widened by S before refit; Q of the second pass is conditional on the inflation.'))
+        return second
     theory=gf.PerturbativeBetaFunction(nf=int(bf.nf),nc=int(bf.nc))
     native=tuple(float(b)/bf.perturbative_beta_function.nrm**(k+1)
                  for k,b in enumerate(bf.perturbative_beta_function.b[:3]))
     if not np.allclose(native,theory.coefficients,rtol=1e-10,atol=1e-13):
         raise ValueError('Native and toolkit GF perturbative conventions disagree')
+    check_four_loop_matching(configuration, theory)
     exact_one_loop_cutoff = any(
         isinstance(model.artifacts, gf.CutoffCompactified)
         and model.artifacts.one_loop is not None
         for model in configuration.model.models
     )
     source=project_native_iv(bf,gf,flow=flow,operators=operators,couplings=couplings,
-                             exact_one_loop_cutoff=exact_one_loop_cutoff)
+                             exact_one_loop_cutoff=exact_one_loop_cutoff,input_scale=input_scale)
     result=configuration.run(source,theory=theory)
     expected=1 if configuration.common_continuum else len(operators)
     if result.exclusions or len(result.curves)!=expected:
@@ -339,24 +423,32 @@ def write_toolkit_lambda_outputs(results, output_root, *, show_msbar=False, show
     import matplotlib.pyplot as plt
     import pandas as pd
     from betafn._analysis_engine.lambda_parameter import LambdaScheme
+    from betafn._analysis_engine.lambda_parameter.api import LambdaResult
     from .blinding import add_blinded_watermark
+    from .plot_moments import integrand_moments
     root=Path(output_root);root.mkdir(parents=True,exist_ok=True)
     rows,budgets=[],[]
     fig,ax=plt.subplots(figsize=(9,6))
     for op,result in results.items():
+        if not hasattr(result,'marginal_stats'):
+            # An interrupted notebook may retain an instance of the pre-reload
+            # class. Reuse its exact scientific objects in a display-only view;
+            # no integration, fit, blinding or covariance reconstruction occurs.
+            from dataclasses import fields
+            result=LambdaResult(**{f.name:getattr(result,f.name) for f in fields(LambdaResult)})
         result.save(root/f'compactified_lambda_{op}_blinded.json')
         for scheme in (LambdaScheme.GradientFlow,LambdaScheme.MSbar):
-            v=result.value(scheme).value
-            rows.append(dict(operator=op,scheme=scheme.value,mean=float(gv.mean(v)),
-                             sdev=float(gv.sdev(v)),blinded=True,
+            mean,sd=result.marginal_stats(scheme)
+            rows.append(dict(operator=op,scheme=scheme.value,mean=mean,
+                             sdev=sd,blinded=True,
                              blind_id=result.gradient_flow.blind_id))
         x=np.linspace(0,result.reference_coupling,401)
         # Toolkit integrates one half of the requested regularized quantity.
-        y=2*result.integrand(x)
+        mean,sd=integrand_moments(result,x,cumulative=False)
         color=operator_colors.get(op) if operator_colors else None
         label=operator_labels.get(op,op) if operator_labels else op
-        ax.plot(x,gv.mean(y),label=label,color=color)
-        ax.fill_between(x,gv.mean(y)-gv.sdev(y),gv.mean(y)+gv.sdev(y),alpha=.15,color=color)
+        ax.plot(x,mean,label=label,color=color)
+        ax.fill_between(x,mean-sd,mean+sd,alpha=.15,color=color)
         for j,region in enumerate(result.regions):
             budgets.append(dict(operator=op,lower=region.lower,upper=region.upper,
                 partial_error_percent=100*np.sqrt(result.regional_covariance[j,j]),

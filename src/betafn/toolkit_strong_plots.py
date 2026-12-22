@@ -4,6 +4,7 @@ from dataclasses import replace
 import json
 
 import gvar as gv
+from .numeric_uncertainty import marginal_sd
 import numpy as np
 
 
@@ -53,8 +54,14 @@ def _bottom_matching_summary(result, *, scale_result=None, input_components=()):
                                        inputs.normalization.normalization),
             radius=SmearingRadius(center[1] if radius is None else radius, inputs.radius.definition),
             bottom_mass_gev=center[2], z_mass_gev=center[3], z_width_gev=center[4])
-        varied = configuration.run(numeric)
-        estimates = np.array([gv.mean(varied.value(name).value) for name in names], float)
+        from betafn.full_strong_coupling import RunDecStrongCouplingCalculation
+        if isinstance(configuration, RunDecStrongCouplingCalculation):
+            # Only central shifts enter a scenario envelope. The covariance
+            # above still uses the full checked derivative propagation.
+            estimates = configuration._evaluate_numeric(np.asarray(numeric.values, float))[:5].copy()
+        else:
+            varied = configuration.run(numeric)
+            estimates = np.array([gv.mean(varied.value(name).value) for name in names], float)
         # Matching-scale variations must be compared at one fixed physical
         # scale. Otherwise ordinary running would be mislabeled as an error.
         origin = configuration.bottom_scale_ratio*center[2]
@@ -62,10 +69,9 @@ def _bottom_matching_summary(result, *, scale_result=None, input_components=()):
         if origin != target:
             from betafn.full_strong_coupling import RunDecStrongCouplingResult
             if isinstance(prediction, RunDecStrongCouplingResult):
-                import rundec
-                rd = rundec.CRunDec()
+                # Evolve in the alpha_s reporting convention (alpha-blind aware).
                 for index, nf in ((3, 4), (4, 5)):
-                    estimates[index] = rd.AlphasExact(estimates[index], origin, target, nf, configuration.loops)
+                    estimates[index] = configuration._evolve_alpha(estimates[index], origin, target, nf)
             else:
                 from betafn._analysis_engine.theory.msbar import MSbarRunning
                 for index, nf in ((3, 4), (4, 5)):
@@ -76,18 +82,24 @@ def _bottom_matching_summary(result, *, scale_result=None, input_components=()):
     perturbative = []
     budget = result.budget.to_record()
     if budget.get('perturbative_diagnostics'):
-        for ratio in (.5, 2.):
-            perturbative.append(numerical(replace(prediction.configuration, bottom_scale_ratio=ratio))-mean)
-        if prediction.configuration.loops > 1:
-            perturbative.append(numerical(replace(prediction.configuration, loops=prediction.configuration.loops-1))-mean)
+        scenarios=budget['perturbative_diagnostics'].get('scenarios')
+        if scenarios is not None:
+            for scenario in scenarios:
+                if 'plan' not in scenario:
+                    raise ValueError('Perturbative plotting requires each declared scenario plan')
+                perturbative.append(numerical(replace(prediction.configuration,**scenario['plan']))-mean)
+        else:
+            for ratio in (.5, 2.):
+                perturbative.append(numerical(replace(prediction.configuration, bottom_scale_ratio=ratio))-mean)
+            if prediction.configuration.loops > 1:
+                perturbative.append(numerical(replace(prediction.configuration, loops=prediction.configuration.loops-1))-mean)
         # The two Lambda routes supply the same finite-order crosscheck for
         # each Lambda5 entry. Alpha5 uses the direct-route Lambda at mu_b.
         from betafn._analysis_engine.theory.msbar import MSbarRunning
         mu = prediction.configuration.bottom_scale_ratio*center[2]
         from betafn.full_strong_coupling import RunDecStrongCouplingResult
         if isinstance(prediction, RunDecStrongCouplingResult):
-            import rundec
-            direct_alpha = rundec.CRunDec().AlphasLam(mean[2], mu, 5, prediction.configuration.loops)
+            direct_alpha = prediction.configuration._reported_alpha_from_lambda(mean[2],mu,5)
         else:
             direct_alpha = MSbarRunning(5, prediction.configuration.loops,
                 rtol=prediction.configuration.rtol).alpha_from_lambda(mean[2], mu)
@@ -112,17 +124,26 @@ def _bottom_matching_summary(result, *, scale_result=None, input_components=()):
     return rows
 
 
-def _rundec_running_band(alpha5, mu_b, scales, loops):
-    """Propagate the joint matched coupling and matching scale at fixed target scales."""
+def _rundec_running_band(alpha5, mu_b, scales, loops, configuration=None):
+    """Propagate the joint matched coupling and matching scale at fixed target scales.
+
+    With an alpha_s-blinded configuration the curve is alpha_true(mu)+offset,
+    so it ends exactly on the reported blinded alpha_s(MZ).
+    """
     import rundec
 
     rd = rundec.CRunDec()
+    if configuration is not None and getattr(configuration, 'alpha_blinding', None) is not None:
+        def _exact(alpha, origin, target, nf, order):
+            return configuration._evolve_alpha(alpha, origin, target, nf, loops=order)
+    else:
+        _exact = rd.AlphasExact
     alpha_center = float(gv.mean(alpha5))
     scale_center = float(gv.mean(mu_b))
     ha, hm = 1e-4*alpha_center, 1e-4*scale_center
 
     def evolve(alpha, origin, target):
-        return alpha if origin == target else rd.AlphasExact(alpha, origin, float(target), 5, loops)
+        return alpha if origin == target else _exact(alpha, origin, float(target), 5, loops)
 
     values = []
     for target in scales:
@@ -243,7 +264,7 @@ def write_strong_intermediate_plots(result, output_dir, *, show=True,
             ax.set_ylim(len(names)+.2 if panel==1 else len(names)-.55, -.65)
         else:
             values = np.asarray([prediction.value(name).value for name in names], dtype=object)
-            ax.errorbar(gv.mean(values), y, xerr=gv.sdev(values), fmt='o', capsize=3,
+            ax.errorbar(gv.mean(values), y, xerr=marginal_sd(values), fmt='o', capsize=3,
                         color='#003366')
         ax.set_yticks(y, labels)
         if not presentation:
@@ -270,7 +291,8 @@ def write_strong_intermediate_plots(result, output_dir, *, show=True,
     alpha5 = prediction.value('alpha5_at_threshold').value
     from betafn.full_strong_coupling import RunDecStrongCouplingResult
     if isinstance(prediction, RunDecStrongCouplingResult):
-        running = _rundec_running_band(alpha5, mu_b, mu, prediction.configuration.loops)
+        running = _rundec_running_band(alpha5, mu_b, mu, prediction.configuration.loops,
+                                       prediction.configuration)
         endpoint_label = (r'$\alpha_s^{(5)}(M_Z)$' if presentation
                           else r'$\alpha_s^{(5)}(M_Z)$, RunDec endpoint')
     else:
@@ -278,14 +300,14 @@ def write_strong_intermediate_plots(result, output_dir, *, show=True,
                            rtol=prediction.configuration.rtol)
         running = np.asarray([high.evolve(alpha5, mu_b, scale) for scale in mu], dtype=object)
         endpoint_label = r'$\alpha_s^{(5)}(M_Z)$, evolved endpoint'
-    mean, sd = np.asarray(gv.mean(running), float), np.asarray(gv.sdev(running), float)
+    mean, sd = np.asarray(gv.mean(running), float), np.asarray(marginal_sd(running), float)
     fig, ax = plt.subplots(figsize=(9, 5.5))
     ax.plot(mu, mean, color='#003366', label=r'$N_f=5$ running')
     ax.fill_between(mu, mean-sd, mean+sd, color='#003366', alpha=.18,
                     label='Propagated input uncertainty')
     endpoint_scale = float(gv.mean(inputs.z_mass_gev))
     endpoint_mean = float(gv.mean(prediction.alpha_s_mz.value))
-    endpoint_sd = float(gv.sdev(prediction.alpha_s_mz.value))
+    endpoint_sd = float(marginal_sd(prediction.alpha_s_mz.value))
     if presentation:
         endpoint_budget = result.budget.to_record()
         if (not np.isclose(endpoint_budget['mean'], endpoint_mean, rtol=1e-10, atol=1e-14)

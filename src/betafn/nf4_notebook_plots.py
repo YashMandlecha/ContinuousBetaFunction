@@ -11,12 +11,14 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 
 import gvar as gv
+from .numeric_uncertainty import marginal_sd
 import numpy as np
 import pandas as pd
 
 OP_COLORS = {'p': '#d62728', 'c': '#228b22', 's': '#003366'}
 OP_LABELS = {'p': 'Wilson', 'c': 'clover', 's': 'Symanzik'}
-PT_LABELS = ('1-loop universal', '2-loop universal', '3-loop GF')
+PT_LABELS = ('1-loop universal', '2-loop universal', '3-loop GF', '4-loop GF (prelim.)')
+PT_LINESTYLES = (':', '--', '-.', (0, (5, 1.5, 1, 1.5, 1, 1.5)))
 _FIGURE_WRITER = ContextVar('nf4_figure_writer', default=None)
 
 
@@ -40,11 +42,14 @@ def overlay_perturbative(ax, pt, *, ratio=False):
         raise ValueError('Nf=4 figures require Nf=4 perturbative coefficients')
     xlim, ylim = ax.get_xlim(), ax.get_ylim()
     for line in list(ax.lines):
-        if line.get_gid() in ('nf4-pt-1', 'nf4-pt-2', 'nf4-pt-3'):
+        if line.get_gid() in ('nf4-pt-1', 'nf4-pt-2', 'nf4-pt-3', 'nf4-pt-4'):
             line.remove()
     grid = np.linspace(0., max(float(xlim[1]), .01), 500)
-    for loops, linestyle, label in zip((1, 2, 3), (':', '--', '-.'), PT_LABELS):
-        value = -sum(pt.b[k] * grid**k / pt.nrm**(k+1) for k in range(loops))
+    # Four-loop GF b3 (theory/four_loop_gf.py) whenever the theory provides it.
+    orders = (1, 2, 3, 4)[:getattr(pt, 'max_loops', 3)]
+    for loops, linestyle, label in zip(orders, PT_LINESTYLES, PT_LABELS):
+        coefficients = pt.series(loops) if hasattr(pt, 'series') else pt.b[:loops]
+        value = -sum(b * grid**k / pt.nrm**(k+1) for k, b in enumerate(coefficients))
         if not ratio:
             value = value * grid**2
         line, = ax.plot(grid, value, color='0.4', ls=linestyle, lw=1.6,
@@ -98,7 +103,7 @@ def decorate(fig, pt, *, details, window=None, mode=None, limits=None, figure_na
         if 'g' in x and '2' in x and y.startswith('beta'):
             # Legacy comparison lines are superseded, never alter fitted lines.
             for line in list(ax.lines):
-                if re.match(r'[123][- ]loop', line.get_label().lower()) and not line.get_gid():
+                if re.match(r'[1234][- ]loop', line.get_label().lower()) and not line.get_gid():
                     line.remove()
             overlay_perturbative(ax, pt, ratio=('/' in y and 'g' in y and '4' in y))
             if not ('/' in y and 'g' in y and '4' in y):
@@ -248,7 +253,7 @@ def single_interpolation_outputs(bf, root, *, flow, operators, windows, details,
                 for j, value in enumerate(np.atleast_1d(values)):
                     coefficients.append(dict(flow=flow, operator=op, time=float(time),
                         coefficient=name if len(np.atleast_1d(values)) == 1 else f'{name}[{j}]',
-                        mean=float(gv.mean(value)), sdev=float(gv.sdev(value)), fixed=False))
+                        mean=float(gv.mean(value)), sdev=float(marginal_sd(value)), fixed=False))
             if fit13_result is not None:
                 for k, value in enumerate(fit13_result.model.fixed_coefficients(fit13_result.theory)):
                     coefficients.append(dict(flow=flow, operator=op, time=float(time),
@@ -280,22 +285,22 @@ def single_interpolation_outputs(bf, root, *, flow, operators, windows, details,
                 fit_mean = gv.mean(bf.interpolation.model.evaluate(gv.mean(x), bf.ntrp_fits[flow][op][time]))
                 for xx, yy, ff in zip(x, y, fit_mean):
                     residuals.append(dict(flow=flow, operator=op, time=float(time), g2_mean=gv.mean(xx),
-                        beta_mean=gv.mean(yy), beta_sdev=gv.sdev(yy),
-                        display_residual_sigma_beta=(ff-gv.mean(yy))/gv.sdev(yy)))
+                        beta_mean=gv.mean(yy), beta_sdev=marginal_sd(yy),
+                        display_residual_sigma_beta=(ff-gv.mean(yy))/marginal_sd(yy)))
         for ratio in (False, True):
             fig, ax = plt.subplots(figsize=(10, 7))
             for op in operators:
                 segments, bands = [], []
                 for x, y in curves[op]:
                     y = y/x**2 if ratio else y
-                    mean, sd = gv.mean(y), gv.sdev(y)
+                    mean, sd = gv.mean(y), marginal_sd(y)
                     segments.append(np.column_stack((x, mean)))
                     bands.append(np.column_stack((np.r_[x, x[::-1]], np.r_[mean-sd, (mean+sd)[::-1]])))
                 ax.add_collection(PolyCollection(bands, facecolors=OP_COLORS[op], alpha=.025, edgecolors='none'))
                 ax.add_collection(LineCollection(segments, colors=OP_COLORS[op], alpha=.42, linewidths=.8))
                 x = np.concatenate([v[0] for v in observations[op]])
                 y = np.concatenate([v[1]/v[0]**2 if ratio else v[1] for v in observations[op]])
-                ax.errorbar(gv.mean(x), gv.mean(y), xerr=gv.sdev(x), yerr=gv.sdev(y),
+                ax.errorbar(gv.mean(x), gv.mean(y), xerr=marginal_sd(x), yerr=marginal_sd(y),
                             fmt='o', ms=2.4, lw=.5, alpha=.26, color=OP_COLORS[op])
             ax.autoscale_view()
             ax.set(xlabel=r'$g_{\mathrm{GF}}^2$', ylabel=r'$\beta_{\mathrm{GF}}/g_{\mathrm{GF}}^4$' if ratio else r'$\beta_{\mathrm{GF}}$')
@@ -389,7 +394,7 @@ def continuum_outputs(results, root, bf, *, details, limits=None,
                 x = result.model_variance_by_choice[op]['g2']
                 y = average.prediction/x**2 if ratio else average.prediction
                 ax.plot(x, gv.mean(y), color=OP_COLORS[op], label=OP_LABELS[op])
-                ax.fill_between(x, gv.mean(y)-gv.sdev(y), gv.mean(y)+gv.sdev(y), color=OP_COLORS[op], alpha=.16)
+                ax.fill_between(x, gv.mean(y)-marginal_sd(y), gv.mean(y)+marginal_sd(y), color=OP_COLORS[op], alpha=.16)
             ax.set(xlabel=r'$g_{\mathrm{GF}}^2$', ylabel=r'$\beta_{\mathrm{GF}}/g_{\mathrm{GF}}^4$' if ratio else r'$\beta_{\mathrm{GF}}$')
             _save(fig, directory, f'{prefix}_continuum_beta_over_g4_vs_g2' if ratio else f'{prefix}_continuum_beta_vs_g2',
                   bf, details=details, window=window, mode=mode, limits=limits, show=show)
@@ -410,11 +415,11 @@ def continuum_outputs(results, root, bf, *, details, limits=None,
                     grid = np.linspace(0., max(z)*1.05, 160)
                     prediction = _panel_prediction(panel, i, grid)
                     divisor = target**2 if ratio else 1.
-                    ax.errorbar(z, gv.mean(data)/divisor, yerr=gv.sdev(data)/divisor,
+                    ax.errorbar(z, gv.mean(data)/divisor, yerr=marginal_sd(data)/divisor,
                                 fmt='o', ms=3.5, capsize=2, color=OP_COLORS[op], label=OP_LABELS[op])
                     ax.plot(grid, gv.mean(prediction)/divisor, color=OP_COLORS[op])
-                    ax.fill_between(grid, (gv.mean(prediction)-gv.sdev(prediction))/divisor,
-                                    (gv.mean(prediction)+gv.sdev(prediction))/divisor, color=OP_COLORS[op], alpha=.14)
+                    ax.fill_between(grid, (gv.mean(prediction)-marginal_sd(prediction))/divisor,
+                                    (gv.mean(prediction)+marginal_sd(prediction))/divisor, color=OP_COLORS[op], alpha=.14)
                     counts.append(len(z))
                 ax.text(.035, .95, rf'$g^2_{{\mathrm{{GF}}}}={target:g}$', transform=ax.transAxes, va='top', fontsize=12)
                 ax.set(xlabel=r'$a^2/t$', ylabel=r'$\beta_{\mathrm{GF}}/g_{\mathrm{GF}}^4$' if ratio else r'$\beta_{\mathrm{GF}}$')
@@ -452,15 +457,16 @@ def continuum_outputs(results, root, bf, *, details, limits=None,
 
 def plot_joint_continuum_curves(ax, result, *, ratio):
     """Draw the same stored continuum predictions in either figure layout."""
+    from .plot_moments import joint_moments
     for curve in result.curves:
         x = np.linspace(*curve.domain, 250)
         if ratio:
             x = x[x > 0]
         if hasattr(curve, 'moments'):
-            mean, sd = curve.moments(x)
+            mean, sd = joint_moments(curve,x)
         else:
             value = curve.evaluate(x)
-            mean, sd = gv.mean(value), gv.sdev(value)
+            mean, sd = gv.mean(value), marginal_sd(value)
         if ratio:
             mean, sd = mean/x**2, sd/x**2
         color = OP_COLORS.get(curve.observable, '0.25')
@@ -484,6 +490,8 @@ def compactified_uv_continuation_outputs(functions, root, bf, *, details,
                                         limits=None, show=True):
     """Display the exact UV-eligible beta/g^4 curves passed to Lambda integration."""
     import matplotlib.pyplot as plt
+    from .plot_moments import continuum_moments,workspace
+    state=workspace(functions)
     fig, ax = plt.subplots(figsize=(9, 6.5))
     starts = []
     for curve in functions.curves:
@@ -496,8 +504,7 @@ def compactified_uv_continuation_outputs(functions, root, bf, *, details,
         for grid, style, label in (
                 (np.linspace(0., lo, 160), '--', None),
                 (np.linspace(lo, hi, 250), '-', OP_LABELS.get(op, op))):
-            value = curve.over_g4(grid)
-            mean, sdev = gv.mean(value), gv.sdev(value)
+            mean,sdev=continuum_moments(functions,curve,grid,state=state)
             ax.plot(grid, mean, color=color, ls=style, lw=1.6, label=label)
             ax.fill_between(grid, mean-sdev, mean+sdev, color=color, alpha=.12)
     if not starts:
@@ -580,16 +587,17 @@ def joint_cutoff_outputs(result, root, bf, *, details, target_g2, limits=None, s
                                 else np.linspace(min(z), max(z), 45))
                         def moments(zz):
                             if hasattr(curve, 'moments'):
-                                mean, sd = curve.moments(np.asarray(x), inverse_time=float(zz), observable=op)
+                                from .plot_moments import joint_moments
+                                mean,sd=joint_moments(curve,np.asarray(x),inverse_time=float(zz),observable=op)
                                 return float(np.asarray(mean)), float(np.asarray(sd))
                             value = curve.evaluate(x, inverse_time=float(zz), observable=op)
-                            return float(gv.mean(value)), float(gv.sdev(value))
+                            return float(gv.mean(value)), float(marginal_sd(value))
                         if len(members) == 1:
                             line_values = members[0].prediction(np.full(grid.size, x), grid, op, display=True)
-                            line = np.column_stack((gv.mean(line_values), gv.sdev(line_values)))
+                            line = np.column_stack((gv.mean(line_values), marginal_sd(line_values)))
                             if not show_data:
                                 point_values = members[0].prediction(np.full(z.size, x), z, op, display=True)
-                                points = np.column_stack((gv.mean(point_values), gv.sdev(point_values)))
+                                points = np.column_stack((gv.mean(point_values), marginal_sd(point_values)))
                         else:
                             line = np.asarray([moments(zz) for zz in grid])
                             if not show_data:
@@ -611,7 +619,7 @@ def joint_cutoff_outputs(result, root, bf, *, details, target_g2, limits=None, s
                             if observed:
                                 positions, data = zip(*observed)
                                 data_times = len(data)
-                                ax.errorbar(np.asarray(positions, float), gv.mean(data), yerr=gv.sdev(data),
+                                ax.errorbar(np.asarray(positions, float), gv.mean(data), yerr=marginal_sd(data),
                                             fmt='o', mfc='white', ms=3.2, capsize=1, color=color,
                                             ecolor=to_rgba(color, .55), elinewidth=.8, zorder=4)
                         else:
@@ -702,7 +710,7 @@ def compactified_cutoff_slope_outputs(result, root, bf, *, details, limits=None,
                     slope = (bound.evaluate(x, upper, parameters, op)
                              - bound.evaluate(x, lower, parameters, op))/step
                 means.append(np.asarray(gv.mean(slope), dtype=float))
-                variances.append(np.asarray(gv.sdev(slope), dtype=float)**2)
+                variances.append(np.asarray(marginal_sd(slope), dtype=float)**2)
             mean = np.average(means, axis=0, weights=weights)
             variance = np.average(np.asarray(variances) + (np.asarray(means)-mean)**2,
                                   axis=0, weights=weights)
@@ -801,7 +809,8 @@ def joint_interpolation_outputs(result, bf, root, *, details, windows, limits=No
                         members = getattr(curve, 'members', ())
                         common_time = not members or all(m.window[0] <= t <= m.window[1] for m in members)
                         if common_time and hasattr(curve, 'moments'):
-                            mean, sd = curve.moments(grid, inverse_time=1/t, observable=op)
+                            from .plot_moments import joint_moments
+                            mean,sd=joint_moments(curve,grid,inverse_time=1/t,observable=op)
                             segments.append(np.column_stack((grid, mean/grid**2 if ratio else mean)))
                             kind = 'complete model average'
                         elif members:
@@ -816,7 +825,7 @@ def joint_interpolation_outputs(result, bf, root, *, details, windows, limits=No
                             kind = 'individual members (outside common average time support)'
                         else:
                             prediction = curve.evaluate(grid, inverse_time=1/t, observable=op)
-                            mean, sd = gv.mean(prediction), gv.sdev(prediction)
+                            mean, sd = gv.mean(prediction), marginal_sd(prediction)
                             segments.append(np.column_stack((grid, mean/grid**2 if ratio else mean)))
                             kind = 'single joint model'
                         if not ratio:
@@ -824,7 +833,7 @@ def joint_interpolation_outputs(result, bf, root, *, details, windows, limits=No
                         data_x.extend(gv.mean(x))
                         data_y.extend(y/x**2 if ratio else y)
                     ax.add_collection(LineCollection(segments, colors=OP_COLORS[op], alpha=.45, linewidths=.8))
-                    ax.errorbar(data_x, gv.mean(data_y), yerr=gv.sdev(data_y), fmt='o', ms=2.5,
+                    ax.errorbar(data_x, gv.mean(data_y), yerr=marginal_sd(data_y), fmt='o', ms=2.5,
                                 lw=.5, alpha=.3, color=OP_COLORS[op])
                     ax.plot([], [], color=OP_COLORS[op], label=OP_LABELS[op])
             ax.autoscale_view()

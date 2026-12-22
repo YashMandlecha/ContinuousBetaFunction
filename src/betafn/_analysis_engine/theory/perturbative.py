@@ -29,6 +29,8 @@ class PerturbativeScheme(str, Enum):
 
 
 def validate_loops(loops: int, maximum: int = 3) -> None:
+    if isinstance(loops, np.integer):
+        loops = int(loops)
     if isinstance(loops, bool) or not isinstance(loops, int) or not 1 <= loops <= maximum:
         raise PerturbativeError(f"loops must be an integer from 1 through {maximum} for this scheme")
 
@@ -76,7 +78,9 @@ class PerturbativeBetaFunction:
     include powers of 16*pi². Both schemes use u=g² and d u/d log(mu²).
     GF supports three loops and general SU(Nc); MSbar supports five loops
     for SU(3). GF is the backward-compatible default. Its three-loop
-    matching retains the published rounded constants of Eq. (75).
+    matching retains the published rounded constants of Eq. (75). For SU(3)
+    at tabulated nf, loops=4 adds b3^GF from theory.four_loop_gf (kept out of
+    ``coefficients``; see ``four_loop_coefficient``).
     """
 
     nf: int
@@ -117,6 +121,30 @@ class PerturbativeBetaFunction:
         scale = 16 * np.pi**2
         object.__setattr__(self, "coefficients", (b0 / scale, b1 / scale**2, float(b2_gf) / scale**3))
 
+    @property
+    def four_loop_coefficient(self) -> float | None:
+        """b3^GF/(16 pi²)^4 for SU(3) at tabulated nf (theory.four_loop_gf), else None.
+
+        Deliberately not part of ``coefficients``: that tuple keeps its
+        established three-loop GF length, so every existing consumer and
+        stored fit is unchanged. Request loops=4 or use ``series(4)``.
+        """
+        if self.scheme is not PerturbativeScheme.GradientFlow:
+            return None
+        from . import four_loop_gf
+        return four_loop_gf.coefficient(self.nf, self.nc) if four_loop_gf.available(self.nf, self.nc) else None
+
+    @property
+    def max_loops(self) -> int:
+        return len(self.coefficients) + (self.four_loop_coefficient is not None)
+
+    def series(self, loops: int) -> tuple[float, ...]:
+        """The first ``loops`` coefficients, including the four-loop GF term when requested."""
+        validate_loops(loops, self.max_loops)
+        if loops <= len(self.coefficients):
+            return tuple(self.coefficients[:loops])
+        return (*self.coefficients, float(self.four_loop_coefficient))
+
     def require_gradient_flow(self) -> None:
         if self.scheme is not PerturbativeScheme.GradientFlow:
             raise PerturbativeError('gradient-flow analysis requires GradientFlow coefficients, not MSbar')
@@ -130,12 +158,12 @@ class PerturbativeBetaFunction:
 
     def over_g4(self, g2: ArrayLike, loops: int = 3) -> float | NDArray[np.float64]:
         """Evaluate beta/g⁴ in the selected scheme, finite also at g²=0."""
-        validate_loops(loops,len(self.coefficients))
+        series = self.series(loops)
         values = np.asarray(g2, dtype=float)
         if not np.all(np.isfinite(values)) or np.any(values < 0):
             raise PerturbativeError("g² must be finite and non-negative")
         with np.errstate(over="ignore", invalid="ignore"):
-            answer = -np.polynomial.polynomial.polyval(values, self.coefficients[:loops])
+            answer = -np.polynomial.polynomial.polyval(values, series)
         if not np.all(np.isfinite(answer)):
             raise PerturbativeError("non-finite perturbative values; reduce the coupling range")
         return float(answer) if answer.ndim == 0 else answer
@@ -158,7 +186,7 @@ class PerturbativeBetaFunction:
         Integration runs in both directions as needed and stops at the supplied
         coupling bounds, before a possible pole. Solver failure raises.
         """
-        validate_loops(loops,len(self.coefficients))
+        validate_loops(loops,self.max_loops)
         validate_reference(reference)
         validate_coupling_range(coupling_range)
         times = np.asarray(flow_times, dtype=float)

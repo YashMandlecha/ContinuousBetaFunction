@@ -1,0 +1,13 @@
+slow_mode.py is adapted from GradientFlowRGToolkit, revision
+5d07b1d, src/gfrgtoolkit/stages/statistics/slow_mode.py.
+Copyright (c) 2026 Curtis Taylor Peterson. MIT license: ../../LICENSE.
+
+Local changes on 2026-12-16: local imports; exact O(N+lag) Toeplitz
+quadratic-form evaluation instead of repeated Cholesky decompositions;
+bounded deficit-table cache; validation of calibration inputs and missing
+error-of-error calibration bins. These are numerical and validation changes,
+not a new slow-tail model or a new covariance-uncertainty likelihood.
+
+References and the distinction between published principles and conditional
+cross-ensemble calibration choices are documented in the module and in
+documentation/AUTOCORRELATION_REVIEW_20261216.md.

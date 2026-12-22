@@ -23,6 +23,11 @@ def test_export_embeds_limits_blinding_and_isolated_writer(tmp_path):
     assert (tmp_path/'example.pdf').read_bytes().startswith(b'%PDF')
     assert (tmp_path/'example.png').read_bytes().startswith(b'\x89PNG')
     assert standard._FIGURE_WRITER.get() is None
+    stamps={text.get_text():text for text in fig.texts}
+    assert stamps['Preliminary'].get_fontsize()==44
+    assert stamps['BLINDED'].get_fontsize()==35
+    assert stamps['Preliminary'].get_alpha()==.15
+    assert stamps['BLINDED'].get_alpha()==.18
     with pytest.raises(RuntimeError):
         with standard.figure_writer(lambda *a,**kw:None):
             raise RuntimeError('exit')
@@ -32,6 +37,11 @@ def test_export_embeds_limits_blinding_and_isolated_writer(tmp_path):
 class Capture(p.SlidePlots):
     def __init__(self,tmp_path):super().__init__(tmp_path,show=False);self.captured={}
     def save(self,fig,name,**kwargs):self.captured[name]=(fig,kwargs)
+
+
+class PlotResult(NS):
+    """Weak-referenceable stand-in for immutable production result objects."""
+    pass
 
 
 def test_statistics_keep_strong_masses_separate_on_shared_coupling_axis(tmp_path):
@@ -52,6 +62,7 @@ def test_statistics_keep_strong_masses_separate_on_shared_coupling_axis(tmp_path
     assert len(series)==8
     assert max(max(line.get_ydata()) for line in series)==120
     assert sum(len(line.get_ydata()) for line in series)==28
+    assert all(line.get_linestyle()=='None' for line in series)
     assert [t.get_text() for t in effective.get_xticklabels()]==['7','7.125','7.25','7.5','8','20']
     np.testing.assert_allclose(effective.get_xlim(), [0., 1.])
     np.testing.assert_allclose(effective.lines[0].get_xdata(), [.4, .4])
@@ -390,7 +401,7 @@ def test_physical_crossing_uses_continuous_model_and_correlated_ratio(tmp_path,m
     assert ax.get_xlim()[0] == 0
     assert any(line.get_xdata().tolist() == [0] and line.get_ydata().tolist() == [0]
                for line in ax.lines)
-    threshold=next(t for t in ax.texts if t.get_text() == r'$g^2(t_0)=8\pi^2/5$')
+    threshold=next(t for t in ax.texts if t.get_text() == r'$g^2(t_0)\approx 8\pi^2/5$')
     assert threshold.xy == pytest.approx(((tp+tc)/2,p.U0))
     plt.close('all')
 
@@ -413,6 +424,181 @@ def test_export_displays_svg_and_keeps_details_outside_figure(tmp_path,monkeypat
     assert ax.yaxis.label.get_fontsize() == pytest.approx(20)
     assert ax.get_legend().texts[0].get_fontsize() == pytest.approx(15)
     assert min(t.get_fontsize() for t in ax.get_xticklabels()) >= 16
+
+
+def dense_interpolation():
+    bf=tiny_iv()
+    times=np.round(np.arange(4.,5.001,.05),8)
+    for entry in bf.iv_fits.values():
+        for quantity in ('g2','beta'):
+            for op,mapping in entry[quantity]['wilson'].items():
+                original=mapping['4.0']
+                mapping.update({str(t):original for t in times})
+    curve=NS(observable='c',flow='wilson',domain=(1.,16.),bare_couplings=(7.,8.),
+             moments=lambda x,inverse_time=0,observable=None:
+                 (-.05*np.asarray(x)**2+inverse_time,np.full_like(x,.02)))
+    return bf,PlotResult(curves=[curve],configuration=NS(flow_times=tuple(times)))
+
+
+def tiny_chiral():
+    values={};quality={};bf=NS(ch_fits={})
+    couplings=('7p00','7p125','7p25','7p50')
+    volumes=('l20l20l20t40','l24l24l24t48','l32l32l32t64')
+    for i,coupling in enumerate(couplings):
+        bf.ch_fits[coupling]={}
+        for j,volume in enumerate(volumes):
+            bf.ch_fits[coupling][volume]={}
+            for q,level in (('g2',10.+i),('beta',-4.-i)):
+                mappings={}
+                for op in ('p','c'):
+                    mappings[op]={}
+                    for t in (3.,5.):
+                        key=str(t);x=np.array([.001,.0025,.005])
+                        parameters=gv.gvar([level+.1*j+.15*t,25.],[.03,1.])
+                        mappings[op][key]=parameters
+                        index=(coupling,volume,q,'wilson',op,key)
+                        values[index]=NS(x=x,y=parameters[0]+parameters[1]*x)
+                        quality[index]={'p-value':.21+.02*j}
+                bf.ch_fits[coupling][volume][q]={'wilson':mappings}
+    bf.chiral=NS(model=NS(evaluate=lambda x,params:params[0]+params[1]*x),
+                 fetch=lambda name,key:values[key] if name=='inputs' else quality[key])
+    return bf,couplings,volumes
+
+
+def test_chiral_shared_legend_compact_probabilities_and_larger_labels(tmp_path):
+    bf,couplings,volumes=tiny_chiral();slides=Capture(tmp_path)
+    p.chiral_examples(slides,bf,flow='wilson',operators=('p','c'),couplings=couplings,
+                      volumes=volumes,times=(3.,5.))
+    for name in ('chiral_examples_g2','chiral_examples_beta'):
+        fig,_=slides.captured[name]
+        assert len(fig.axes)==8 and len(fig.legends)==1
+        assert len(fig.legends[0].get_texts())==4
+        assert all(ax.get_legend() is None for ax in fig.axes)
+        assert fig.axes[0].xaxis.label.get_fontsize()==20
+        annotation=next(text for text in fig.axes[0].texts if '[' in text.get_text())
+        assert annotation.get_text()=='p[21%], c[21%]' and annotation.get_fontsize()==10.5
+    plt.close('all')
+
+
+def test_interpolation_display_spacing_bands_and_both_point_errors(tmp_path):
+    from matplotlib.collections import PolyCollection
+    from matplotlib.container import ErrorbarContainer
+    bf,result=dense_interpolation();slides=Capture(tmp_path)
+    original=result.configuration.flow_times
+    np.testing.assert_allclose(p._interpolation_times(result,(4.,5.),.2),[4,4.2,4.4,4.6,4.8,5.])
+    p.joint_interpolation(slides,result,bf,window=(4.,5.))
+    for ratio,name in ((False,'interpolation_beta'),(True,'interpolation_beta_over_g4')):
+        ax=slides.captured[name][0].axes[0]
+        slices=[line for line in ax.lines if len(line.get_xdata())==100]
+        bands=[collection for collection in ax.collections if isinstance(collection,PolyCollection)]
+        assert len(slices)==len(bands)==6
+        grid=slices[0].get_xdata();mean,sd=result.curves[0].moments(grid,inverse_time=.25)
+        factor=grid**2 if ratio else np.ones_like(grid)
+        vertices=bands[0].get_paths()[0].vertices
+        np.testing.assert_allclose(vertices[1:101,1],(mean-sd)/factor)
+        bars=[container for container in ax.containers if isinstance(container,ErrorbarContainer)]
+        assert len(bars)==6 and all(b.has_xerr and b.has_yerr for b in bars)
+        gm=bf.iv_fits['7p00']['g2']['wilson']['c']['4.0'][0]
+        bm=bf.iv_fits['7p00']['beta']['wilson']['c']['4.0'][0]
+        value=bm/gm**2 if ratio else bm
+        # First datum uses the correlated GVar ratio, not independent error terms.
+        vertical=bars[0].lines[2][1].get_segments()[0][:,1]
+        np.testing.assert_allclose(vertical,[gv.mean(value)-gv.sdev(value),gv.mean(value)+gv.sdev(value)])
+    assert result.configuration.flow_times==original
+    plt.close('all')
+
+
+def test_separate_continua_and_interpolation_overlay_keep_measured_bands(tmp_path,monkeypatch):
+    from matplotlib.collections import PolyCollection
+    bf,result=dense_interpolation();slides=Capture(tmp_path)
+    p.joint_interpolation(slides,result,bf,window=(4.,5.))
+    for ratio in (False,True):p.continuum_beta(slides,result,bf,ratio=ratio)
+    for name in ('compactified_continuum_beta','compactified_continuum_beta_over_g4'):
+        fig,_=slides.captured[name]
+        assert len(fig.axes)==1
+        assert any(isinstance(c,PolyCollection) for c in fig.axes[0].collections)
+    def forbidden(*args,**kwargs):raise AssertionError('Overlay must only replay existing numeric plot data')
+    for name in ('_draw_joint_interpolation','_draw_continuum','joint_moments','continuum_moments','workspace'):
+        monkeypatch.setattr(p,name,forbidden)
+    monkeypatch.setattr(p.standard,'overlay_perturbative',forbidden)
+    p.continuum_with_interpolation(slides,result,object(),window=(4.,5.))
+    ax=slides.captured['compactified_continuum_with_interpolation_beta_over_g4'][0].axes[0]
+    assert len([c for c in ax.collections if isinstance(c,PolyCollection)])==7
+    labels=ax.get_legend_handles_labels()[1]
+    assert 'Finite-time interpolation' in labels and 'Continuum limit' in labels
+    source=slides.captured['interpolation_beta_over_g4'][0].axes[0]
+    source_lines=[line for line in source.lines if len(line.get_xdata())==100]
+    overlay_lines=[line for line in ax.lines if len(line.get_xdata())==100]
+    for old,new in zip(source_lines,overlay_lines):
+        np.testing.assert_array_equal(old.get_xdata(),new.get_xdata())
+        np.testing.assert_array_equal(old.get_ydata(),new.get_ydata())
+    plt.close('all')
+
+
+def test_overlay_missing_source_data_stops_instead_of_calculating(tmp_path,monkeypatch):
+    bf,result=dense_interpolation();slides=Capture(tmp_path)
+    def forbidden(*args,**kwargs):raise AssertionError('Missing source layers must not trigger evaluation')
+    monkeypatch.setattr(p,'_draw_joint_interpolation',forbidden)
+    monkeypatch.setattr(p,'_draw_continuum',forbidden)
+    with pytest.raises(RuntimeError,match='cell 7'):
+        p.continuum_with_interpolation(slides,result,bf,window=(4.,5.))
+
+
+def test_source_flow_separates_first_three_stages_visually(tmp_path):
+    from betafn.analysis_error_flow import VarianceFlow
+    nodes={'source':dict(label='source',column=0,category='statistical'),
+           'result':dict(label='result',column=7,category='result')}
+    nodes.update({f's{i}':dict(label=f'stage{i}',column=i+1,category='stage') for i in range(6)})
+    path=('source',*(f's{i}' for i in range(6)),'result')
+    flow=VarianceFlow('Lambda','result',nodes,((path,1.),),1.,1.,())
+    slides=Capture(tmp_path);p.source_flow(slides,flow,name='stages')
+    stage_ax=slides.captured['stages'][0].axes[1]
+    np.testing.assert_allclose(stage_ax.get_yticks(),[0,1,2,3.8,4.8,5.8])
+    np.testing.assert_allclose([bar.get_width() for bar in stage_ax.patches],100.)
+    plt.close('all')
+
+
+def test_alpha_source_flow_groups_preparation_integral_scale_and_running(tmp_path):
+    from betafn.analysis_error_flow import VarianceFlow
+    nodes={'source':dict(label='source',column=0,category='statistical'),
+           'result':dict(label='result',column=7,category='result')}
+    for key,column in (('mass',1),('volume',2),('joint',3),('lambda/intermediate',4),
+                       ('physical-matching',1),('input/radius',5),('running',6)):
+        nodes[key]=dict(label=key,column=column,category='stage')
+    paths=((('source','mass','volume','joint','lambda/intermediate','running','result'),.7),
+           (('source','physical-matching','input/radius','running','result'),.3))
+    flow=VarianceFlow('alpha','result',nodes,paths,1.,1.,())
+    slides=Capture(tmp_path);p.source_flow(slides,flow,name='alpha')
+    ax=slides.captured['alpha'][0].axes[1]
+    assert [t.get_text() for t in ax.get_yticklabels()][:3]==['Chiral limit','Infinite Volume limit','Joint interpolation +\ncontinuum']
+    assert len(ax.lines)==4  # three group separators and the zero baseline
+    plt.close('all')
+
+
+def test_chiral_quality_uses_saved_candidate_diagnostics_without_gvar_walks(tmp_path):
+    from dataclasses import replace
+    from betafn._analysis_engine.chiral_scale import ChiralScalePlan
+    from betafn.toolkit_chiral_bridge import write_chiral_quality_plot
+    def member(plan,q):
+        def forbidden():raise AssertionError('Quality plot must not traverse result GVars or rerun a fit')
+        return NS(plan=plan,to_record=forbidden,diagnostics=NS(loss=12.,expected_loss=6.,
+            quality=q,quality_mc_error=0. if q==0 else .01,residual_dof=5,converged=True,at_boundary=False))
+    first=ChiralScalePlan();second=replace(first,low_fm2=.012)
+    central=NS(members=[member(first,0.),member(second,.2)],weights=[.3,.7])
+    varied=NS(members=[member(replace(second,xi=3.),.3),member(replace(first,xi=3.),.1)],weights=[.4,.6])
+    result=NS(central=central,scale_variations=[(3.,varied)])
+    figures=[]
+    table,path=write_chiral_quality_plot(result,tmp_path,show=False,
+        figure_writer=lambda fig,name:figures.append(fig))
+    assert list(table.candidate)==[1,2,2,1]
+    assert np.all(table.loss_over_expected==2.)
+    assert table.iloc[0].q_upper95_percent>0
+    assert table.iloc[0].q_percent==0
+    assert not json.loads((tmp_path/'chiral_t0_fit_quality.json').read_text())['model_average_has_single_q']
+    assert len(figures)==1 and len(figures[0].axes)==2
+    assert any(container.has_yerr for container in figures[0].axes[1].containers)
+    assert path.name=='chiral_t0_fit_quality.pdf'
+    plt.close('all')
 
 
 def test_scan_comparison_displays_archived_cutoff_degree(tmp_path):

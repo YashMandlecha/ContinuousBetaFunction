@@ -29,6 +29,47 @@ def _close(actual, expected, message, tolerance=2e-5):
         raise ValueError(message)
 
 
+def _derivative_vector(value):
+    if not isinstance(value, gv.GVar):
+        return np.zeros(0, dtype=np.intp), np.zeros(0)
+    d = value.internaldata[1]
+    return np.asarray(d.indices(), dtype=np.intp), np.asarray(d.values(), dtype=float)
+
+
+def _linear_combination_matches(value, parts, coefficients, rtol):
+    """d(value) == sum_k c_k d(part_k), entry by entry, relative to the largest term.
+
+    An exact statement about the GVar derivative vectors (linear response), so
+    var(value) = c C c^T with C the joint covariance of the parts. It costs
+    O(number of primaries); gvar's own variance costs O(n^2) per value, which
+    is minutes for the ~1e6 ancestors of the final alpha_s.
+    """
+    stores = {id(v.cov) for v in (value, *parts) if isinstance(v, gv.GVar)}
+    if len(stores) > 1:
+        return False
+    indices, terms = zip(*((i, sign*d) for (i, d), sign in
+                           [(_derivative_vector(value), -1.)]
+                           + [((ip, c*dp), 1.) for c, (ip, dp) in
+                              zip(coefficients, map(_derivative_vector, parts))]))
+    indices, terms = np.concatenate(indices), np.concatenate(terms)
+    if not len(indices):
+        return True
+    unique, inverse = np.unique(indices, return_inverse=True)
+    residual = np.zeros(len(unique))
+    np.add.at(residual, inverse, terms)
+    return float(np.max(np.abs(residual))) <= rtol*float(np.max(np.abs(terms)))
+
+
+def _same_fluctuation(a, b):
+    """True if a-b has exactly zero variance: identical derivative vectors (fast,
+    exact), else the variance of a-b relative to b through the primary factors."""
+    if a is b or _linear_combination_matches(a, (b,), (1.,), 1e-12):
+        return True
+    from ._analysis_engine.fitting.source_covariance import source_covariance
+    C = source_covariance((a-b, b))
+    return np.sqrt(max(C[0, 0], 0.)) <= 1e-10*max(np.sqrt(max(C[1, 1], 0.)), 1e-300)
+
+
 def _psd(C, name):
     """Reject material non-PSD pieces; do not change any covariance or add noise."""
     C = np.asarray(C, float)
@@ -95,11 +136,16 @@ def physical_projection_sources(scale, *, supplied=None):
     calibration = np.outer(cross, cross)/full[w, w]
     local = C-calibration
     _psd(local, 'Physical local covariance'); _psd(calibration, 'Physical w0 calibration')
+    from .processing.autocorrelation_audit import physical_projection_audit
+    history_report = physical_projection_audit(metadata)
+    history_limitations = (() if history_report['autocorrelation_resolved'] else
+        ('Physical autocorrelation assessment remains unresolved for: '
+         + ', '.join(history_report['unresolved_ensembles']) + '.',))
     return PhysicalSourceCovariance(
         ('Physical-ensemble/local-scale Monte Carlo (conditional)', 'Published physical w0 calibration'),
         ('statistical', 'external'), np.array([local, calibration]), np.asarray(gv.mean(values)),
         ('Gaussian calibration-mode partition of the supplied joint NPZ; zero unknown cross-covariance assumed.',),
-        ('Physical autocorrelation assessment is unresolved in the supplied projection.',
+        (*history_limitations,
          'Unknown calibration/history covariance was set to zero by the projection authors; not measured.',
          'The published w0 uncertainty is not split into statistical and systematic subcomponents.'))
 
@@ -112,17 +158,18 @@ def joint_input_source_components(normalization, scale, partition, inputs, *, ph
     live continuum in every member. Between-model variance enters only once.
     """
     from ._analysis_engine.strong_coupling import InputCovarianceComponent
-    from ._analysis_engine.strong_coupling.graph import _Linear, _sparse, _archive_basis, _check_blocks
-    from ._analysis_engine.fitting.source_covariance import source_covariance
+    from ._analysis_engine.strong_coupling.graph import _store, _check_blocks
+    from .compact_source_budget import budget_workspace, CompactSourceSpace, primary_indices
     from ._analysis_engine.lambda_parameter import LambdaScheme
     if normalization.functions is not scale.continuum:
         raise ValueError('Lambda and physical scale must share the same live continuum')
-    functions = normalization.functions; partition.check(functions)
+    functions = normalization.functions
+    workspace = budget_workspace(partition, functions)
     F = normalization.value(LambdaScheme.MSbar).value
     _close(gv.mean(inputs.values[:2]), gv.mean([F, scale.smearing_radius_fm]), 'Wrong final inputs')
-    if gv.sdev(inputs.values[0]-F) > 1e-10*max(gv.sdev(F), 1e-300):
+    if not _same_fluctuation(inputs.values[0], F):
         raise ValueError('Final normalization lost its live covariance')
-    if gv.sdev(inputs.values[1]-scale.smearing_radius_fm) > 1e-10*max(gv.sdev(scale.smearing_radius_fm), 1e-300):
+    if not _same_fluctuation(inputs.values[1], scale.smearing_radius_fm):
         raise ValueError('Final physical radius lost its live covariance')
     members = tuple(m.t0_fm2 for m in scale.central.members)
     weights = np.asarray(scale.central.weights, float)
@@ -133,35 +180,23 @@ def joint_input_source_components(normalization, scale, partition, inputs, *, ph
     pvalues = (*physical.spacings_fm, *(x for row in physical.couplings for x in row))
     masses = tuple(scale.masses.values)
     z = functions.coordinates()
-    named = {'F': F, **{f'T/{i}': t for i, t in enumerate(members)},
-             **{f'external/{i}': v for i, v in enumerate(inputs.values[2:], 2)}}
-    linear = _Linear(named, (*z, *pvalues, *masses))
-    def positions(values):
-        return linear.positions(np.concatenate([_sparse(v)[0] for v in values]))
-    sets = {'continuum': positions(z), 'physical': positions(pvalues), 'masses': positions(masses)}
-    sets.update({f'external/{i}': positions((v,)) for i,v in enumerate(inputs.values[2:],2)})
+    outputs = (F, *members)
+    named = (*outputs, *inputs.values[2:])
+    store = _store((*named, *z, *pvalues, *masses))
+    sets = {'continuum': primary_indices(z), 'physical': primary_indices(pvalues),
+            'masses': primary_indices(masses)}
+    sets.update({f'external/{i}': primary_indices((v,)) for i,v in enumerate(inputs.values[2:],2)})
     claimed = np.concatenate(list(sets.values()))
     if len(np.unique(claimed)) != len(claimed):
         raise ValueError('Source blocks overlap: supply an explicit joint covariance partition')
-    _check_blocks(linear.store, {k: linear.index[v] for k,v in sets.items()})
-    for key, row in linear.rows.items():
-        if np.any(row[np.setdiff1d(np.arange(len(row)), claimed)]):
-            raise ValueError(f'{key}: uncertainty outside the audited source groups')
-    def gradients(values, selected):
-        archive = _archive_basis(values, linear, selected)
-        rows = np.asarray([linear.rows['F'][selected],
-                           *(linear.rows[f'T/{i}'][selected] for i in range(len(members)))])
-        gradient = rows @ archive.T
-        # Reproduction is checked in covariance units as redundant zero modes
-        # can make raw derivative coordinates nonunique.
-        expected = np.array([[linear.covariance(a,b,selected) for b in ('F',*(f'T/{i}' for i in range(len(members))))]
-                             for a in ('F',*(f'T/{i}' for i in range(len(members))))])
-        _close(gradient @ source_covariance(values) @ gradient.T, expected,
-               'Source-coordinate response failed covariance closure')
-        return gradient
-    gz = gradients(z, sets['continuum'])
-    gp = gradients(pvalues, sets['physical'])
-    gm = gradients(masses, sets['masses'])
+    _check_blocks(store, sets)
+    if len(np.setdiff1d(primary_indices(named), claimed)):
+        raise ValueError('Uncertainty outside the audited source groups')
+    gz = workspace.space.responses(outputs, restrict=True)
+    physical_space = CompactSourceSpace(pvalues)
+    mass_space = CompactSourceSpace(masses)
+    gp = physical_space.responses(outputs, restrict=True)
+    gm = mass_space.responses(outputs, restrict=True)
     def mixture_piece(gradient, C):
         answer = np.zeros((5,5))
         for i, w in enumerate(weights):
@@ -179,7 +214,7 @@ def joint_input_source_components(normalization, scale, partition, inputs, *, ph
         pieces.append(InputCovarianceComponent(name,category,mixture_piece(gp,C)))
     # Keep any correlation between these external inputs together, not split.
     pieces.append(InputCovarianceComponent('Charm/strange external mass inputs','external',
-                                           mixture_piece(gm,source_covariance(masses))))
+                                           mixture_piece(gm,mass_space.covariance)))
     between = float(weights@((np.asarray(gv.mean(members))-T)**2))
     _close(between, scale.central.between_model_sd_fm2**2, 'Between-model variance changed')
     C = np.zeros((5,5)); C[1,1] = rprime**2*between
@@ -187,8 +222,7 @@ def joint_input_source_components(normalization, scale, partition, inputs, *, ph
     for i,name in enumerate(('Bottom mass input','Z mass input','Z width input'),2):
         C=np.zeros((5,5)); C[i,i]=float(gv.var(inputs.values[i]))
         pieces.append(InputCovarianceComponent(name,'external',C))
-    from ._analysis_engine.strong_coupling.api import _covariance
-    expected = _covariance(inputs.values)  # includes exact float-valued MZ/width inputs
+    expected = np.asarray(inputs.to_record()['covariance'])  # exact MZ/width inputs included
     total = sum(np.asarray(p.covariance) for p in pieces)
     sd=np.sqrt(np.maximum(np.diag(expected),0.));sd=np.where(sd>0,sd,1.)
     _close(total/sd[:,None]/sd[None,:], expected/sd[:,None]/sd[None,:],
@@ -197,11 +231,23 @@ def joint_input_source_components(normalization, scale, partition, inputs, *, ph
     return tuple(pieces), ps
 
 
-def scalar_source_summary(value, components, jacobian, *, label):
-    """Project an audited input partition; report statistics separately from priors/model/external."""
-    from ._analysis_engine.fitting.source_covariance import source_covariance
+def scalar_source_summary(value, components, jacobian, *, label, inputs=None):
+    """Project an audited input partition; report statistics separately from priors/model/external.
+
+    inputs: optional live GVars the jacobian refers to. If value's derivative
+    vector equals sum_k jacobian_k d(inputs_k) (checked entry by entry), the
+    propagated variance is jacobian C jacobian^T with C the summed components,
+    which is exact and avoids gvar's O(n^2) variance of a value with ~1e6
+    ancestors. Otherwise (or without inputs) gvar's own variance is used.
+    """
     gradient=np.asarray(jacobian,float); rows=[]
-    total=float(gv.var(value)); mean=float(gv.mean(value))
+    mean=float(gv.mean(value))
+    if inputs is not None and len(inputs)==len(gradient) and _linear_combination_matches(
+            value, tuple(inputs), gradient, 1e-5):
+        joint=sum(np.asarray(p.covariance,float) for p in components)
+        total=float(gradient@joint@gradient)
+    else:
+        total=float(gv.var(value))
     for p in components:
         variance=float(gradient@np.asarray(p.covariance)@gradient)
         if variance < -2e-8*max(total,1e-300): raise ValueError('Negative source variance')
@@ -214,3 +260,33 @@ def scalar_source_summary(value, components, jacobian, *, label):
                 statistical_relative_percent=100*np.sqrt(stat)/abs(mean),propagated_sd=float(np.sqrt(total)),
                 sources=rows,conditional_on_estimated_covariance_and_fixed_model_weights=True,
                 variance_closure=float(sum(row['variance'] for row in rows)-total))
+
+
+def covariance_estimation_interval(summary, partition):
+    """Covariance-estimation dof and the Bayesian scale-mixture interval for a
+    scalar summary from ``scalar_source_summary``.
+
+    Each source row named after an ensemble group of ``partition`` carries that
+    ensemble's covariance dof (pooled when cross-ensemble pooling is on); every
+    other source (priors, model spread, physical projection, external inputs)
+    is treated as known.  Returns None when no ensemble covariance was folded.
+    """
+    from .processing.covariance_uncertainty import (welch_satterthwaite, coverage_factor,
+                                                    scale_mixture_interval)
+    dof_by_label = {}
+    for group in partition.groups:
+        if group.kind == 'ensemble':
+            try:
+                dof_by_label[group.label] = float(dict(group.attributes).get('covariance dof', 'inf'))
+            except ValueError:
+                dof_by_label[group.label] = float('inf')
+    variances = np.array([row['variance'] for row in summary['sources']], float)
+    dofs = np.array([dof_by_label.get(row['name'], float('inf')) for row in summary['sources']], float)
+    if not np.isfinite(dofs).any() or variances.sum() <= 0:
+        return None
+    effective = welch_satterthwaite(variances, dofs)
+    return dict(effective_dof=effective if np.isfinite(effective) else 'inf',
+                coverage_factor_68=coverage_factor(effective) if effective > 2 else None,
+                coverage_factor_95=coverage_factor(effective, .95) if effective > 2 else None,
+                bayesian_interval=scale_mixture_interval(variances, dofs),
+                matched_ensemble_sources=int(np.isfinite(dofs).sum()))

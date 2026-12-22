@@ -176,7 +176,8 @@ def _audited_alpha_variance_flow(alpha,normalization,scale,partition):
     returns its nonnegative J C_g J. No copied within-model noise is relabeled
     as a between-model contribution.
     """
-    partition.check(normalization.functions)
+    from .compact_source_budget import budget_workspace
+    budget_workspace(partition, normalization.functions)
     if normalization.functions is not scale.continuum:
         raise ValueError('The uncertainty flow needs the same continuum and scale')
     budget=alpha.budget.to_record();J=np.asarray(budget['jacobian'])
@@ -206,7 +207,8 @@ def _audited_alpha_variance_flow(alpha,normalization,scale,partition):
         paths.append(((source,target),float(item['magnitude']**2/factor)))
     return VarianceFlow('alpha_s',target,nodes,tuple(paths),budget['input_variance']/factor,
         budget['working_combined_sd']**2/factor,
-        ('Unmeasured physical calibration/history covariance and unresolved physical autocorrelation',
+        (*budget.get('source_partition_limitations',
+             ('Unmeasured physical calibration/history covariance and unresolved physical autocorrelation',)),
          'Unprovided physical finite-volume, sea-tuning and other systematic variations'),
         alpha.prediction.inputs.normalization.blind_id,alpha_budget_id(alpha)).check()
 
@@ -240,7 +242,7 @@ def write_variance_flow(flow,output_root,*,name,details='',show=True,figure_size
             top[key]=y;height[key]=through[key]/total*scale;y+=height[key]+gap
     sources=sorted({keys[0] for keys in active})
     palette=plt.get_cmap('tab20')
-    categories={'coefficient prior':'#777777','model spread':'#9467bd',
+    categories={'coefficient prior':'#777777','model spread':'#9467bd','normalization numerics':'#c77c11',
                 'physical / external':'#a47732','assessed systematic':'#228b22','scale model':'#b28b35'}
     colors={key:to_rgb(categories.get(nodes[key]['category'],palette(i%20))) for i,key in enumerate(sources)}
     fig=plt.figure(figsize=figure_size)

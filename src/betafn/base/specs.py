@@ -93,8 +93,15 @@ class AnalysisConfig:
     scan_windows: tuple[tuple[float, float], ...] = tuple()
     verbosity: int = 1
     one_loop_options: dict | None = None
+    autocorrelation_options: dict | None = None
+    history_resampling: dict | None = None
+    iv_error_scaling: str | None = None
 
     def __post_init__(self):
+        from ..processing.resampling import validate_resampling
+        validate_resampling(self.history_resampling)
+        if self.iv_error_scaling not in (None, "birge-pooled", "birge-pointwise"):
+            raise BetaFunctionException("iv_error_scaling must be None, 'birge-pooled' or 'birge-pointwise'")
         mnt, mxt = self.continuum_window
         if mnt >= mxt:
             raise BetaFunctionException("continuum_window must satisfy mnt < mxt")
@@ -103,17 +110,17 @@ class AnalysisConfig:
             raise BetaFunctionException("g2_grid must satisfy mng2 < mxg2 and dg2 > 0")
         if self.binsize <= 0:
             raise BetaFunctionException("binsize must be positive")
-        if self.covariance_estimator not in (None, "standard", "gamma", "bartlett", "lugsail"):
+        if self.covariance_estimator not in (None, "standard", "gamma", "bartlett", "lugsail", "bartlett-factor", "slow-bartlett"):
             raise BetaFunctionException(
-                "covariance_estimator must be 'standard', 'gamma', 'bartlett', or 'lugsail'"
+                "Unknown covariance_estimator; supported: standard, gamma, bartlett, lugsail, bartlett-factor, slow-bartlett"
             )
         if self.bartlett_bandwidth is not None and self.bartlett_bandwidth < 1:
             raise BetaFunctionException("bartlett_bandwidth must be positive")
         if self.bartlett_window_factor <= 0.0:
             raise BetaFunctionException("bartlett_window_factor must be positive")
-        if self.bartlett_bandwidth_method not in ("self-consistent", "plugin"):
+        if self.bartlett_bandwidth_method not in ("self-consistent", "plugin", "politis"):
             raise BetaFunctionException(
-                "bartlett_bandwidth_method must be 'self-consistent' or 'plugin'"
+                "bartlett_bandwidth_method must be 'self-consistent', 'plugin' or 'politis'"
             )
         if not 0.0 < self.bartlett_max_fraction < 1.0:
             raise BetaFunctionException("bartlett_max_fraction must lie in (0, 1)")
@@ -141,6 +148,8 @@ class AnalysisConfig:
             "use_gamma_method": self.use_gamma_method,
             "gamma_window_factor": self.gamma_window_factor,
             "covariance_estimator": self.covariance_estimator,
+            "history_resampling": self.history_resampling,
+            "iv_error_scaling": self.iv_error_scaling,
             "bartlett_bandwidth": self.bartlett_bandwidth,
             "bartlett_bandwidth_method": self.bartlett_bandwidth_method,
             "bartlett_window_factor": self.bartlett_window_factor,
@@ -148,6 +157,9 @@ class AnalysisConfig:
             "lugsail_r": self.lugsail_r,
             "lugsail_c": self.lugsail_c,
             "spectral_psd_adjust": self.spectral_psd_adjust,
+            "autocorrelation_options": (None if self.autocorrelation_options is None else {
+                key: str(value) if hasattr(value, '__fspath__') else value
+                for key,value in self.autocorrelation_options.items()}),
             "process_window": list(self.process_window),
             "fit_window": None if self.fit_window is None else list(self.fit_window),
             "continuum_window": list(self.continuum_window),

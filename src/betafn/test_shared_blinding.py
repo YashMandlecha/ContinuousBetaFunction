@@ -110,3 +110,71 @@ def test_production_setup_is_private_idempotent_and_prepares_exact_pair(tmp_path
     files['seed_file'].unlink()
     with pytest.raises(BlindingError,match='restore the existing private bundle'):
         initialize_shared_production_blind(folder)
+
+
+def test_separate_alpha_blind_is_physical_chain_plus_constant_offset(tmp_path):
+    """alpha_s: true-Lambda chain + one secret offset; Lambda outputs keep the Lambda blind."""
+    from betafn.synthetic_scale_fixture import example
+    from betafn._analysis_engine.lambda_parameter import PersistentBlind,LambdaScheme
+    from betafn._analysis_engine.lambda_parameter.blinding import BlindingError
+    from betafn.blinding import (open_shared_lambda_blind,open_shared_alpha_blind,
+                                 initialize_shared_alpha_blind,ALPHA_OFFSET_RANGE,ALPHA_RELEASE_PHRASE)
+    from betafn.toolkit_analysis import toolkit_lambda_results
+    from betafn.full_strong_coupling import run_full_strong_coupling
+    from betafn.toolkit_strong_plots import _rundec_running_band
+    source=PersistentBlind.open_or_create(tmp_path/'synthetic.blind')
+    lam_blind=open_shared_lambda_blind(tmp_path/'synthetic.blind',expected_identity=source.identity)
+    files=initialize_shared_alpha_blind(tmp_path/'alpha')
+    with pytest.raises(BlindingError,match='missing'):
+        open_shared_alpha_blind(tmp_path/'none.blind')
+    alpha_blind=open_shared_alpha_blind(files['seed_file'],expected_identity=files['identity'])
+    assert 'offset=<protected>' in repr(alpha_blind)
+    with pytest.raises(TypeError):
+        import pickle;pickle.dumps(alpha_blind)
+    functions,config,_=example(tmp_path)
+    functions=replace(functions,curves=tuple(replace(c,ultraviolet=True) if c.key[0]=='all' else c for c in functions.curves))
+    _,values=toolkit_lambda_results(None,functions=functions,blind=lam_blind)
+    normalization=values['common'];scale=config.run(functions)
+    legacy=run_full_strong_coupling(normalization,scale,perturbative_uncertainty=False,verbosity=0)
+    blinded=run_full_strong_coupling(normalization,scale,perturbative_uncertainty=True,verbosity=0,alpha_blind=alpha_blind)
+    names=[p.observable for p in blinded.prediction.predictions]
+    for p_old,p_new in zip(legacy.prediction.predictions,blinded.prediction.predictions):
+        if p_new.observable.startswith('lambda'):
+            # Lambda outputs unchanged and still carry the Lambda blind.
+            assert p_new.blind_id==lam_blind.identity
+            assert abs(gv.mean(p_new.value-p_old.value))<1e-14*abs(gv.mean(p_old.value))
+        else:
+            assert p_new.blind_id==alpha_blind.identity
+    # Release (test seeds only) and compare with the explicit physical chain.
+    released=alpha_blind._explicit_release(blinded.alpha_s_mz.value,ALPHA_RELEASE_PHRASE)
+    true_norm=lam_blind._explicit_release(normalization.value(LambdaScheme.MSbar),
+        f'I explicitly choose to unblind {normalization.value(LambdaScheme.MSbar).normalization} * Lambda.')
+    calc=blinded.prediction.configuration
+    vals=np.asarray(gv.mean(blinded.prediction.inputs.values),float);vals[0]=float(gv.mean(true_norm))
+    physical=calc._evaluate_chain(vals)[5]
+    assert abs(float(gv.mean(released))-physical)<1e-12
+    offset=float(gv.mean(blinded.alpha_s_mz.value))-physical
+    assert ALPHA_OFFSET_RANGE[0]<=offset<=ALPHA_OFFSET_RANGE[1]
+    # Absolute uncertainty is physical: compare with explicit true-chain propagation.
+    raw=list(blinded.prediction.inputs.values)
+    scale_back=float(gv.mean(true_norm))/float(gv.mean(normalization.value(LambdaScheme.MSbar).value))
+    J=[]
+    for axis in range(5):
+        h=1e-4*vals[axis];up=vals.copy();dn=vals.copy();up[axis]+=h;dn[axis]-=h
+        J.append((calc._evaluate_chain(up)[5]-calc._evaluate_chain(dn)[5])/(2*h))
+    true_inputs=[raw[0]*scale_back,*raw[1:]]
+    expected=sum(j*(x-gv.mean(x)) for j,x in zip(J,true_inputs))
+    assert abs(gv.sdev(expected)/gv.sdev(blinded.alpha_s_mz.value)-1)<1e-5
+    # Running band ends on the reported blinded alpha_s(MZ).
+    inputs=blinded.prediction.inputs
+    mu_b=calc.bottom_scale_ratio*inputs.bottom_mass_gev
+    band=_rundec_running_band(blinded.prediction.value('alpha5_at_threshold').value,mu_b,
+                              [float(gv.mean(inputs.z_mass_gev))],calc.loops,calc)
+    assert abs(float(gv.mean(band[0]))-float(gv.mean(blinded.alpha_s_mz.value)))<1e-9
+    # Perturbative scenarios are physical shifts; JSON records carry public IDs only.
+    record=blinded.budget.to_record()
+    assert record['alpha_blind_id']==alpha_blind.identity
+    import json;text=json.dumps(blinded.prediction.to_record())
+    assert alpha_blind.identity in text
+    with pytest.raises(BlindingError,match='exact explicit'):
+        alpha_blind._explicit_release(blinded.alpha_s_mz.value,'yes')

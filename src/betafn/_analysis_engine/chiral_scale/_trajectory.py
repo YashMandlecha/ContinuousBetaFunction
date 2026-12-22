@@ -30,8 +30,8 @@ class Trajectory:
         self.curve=beta.mean;self.domain=beta.domain;self.anchor=anchor;self.xi=xi
         self.table=table;self.shape=smooth_shape(refinement);self.order=order
         self.mc=mc;self.ratio=ratio
-        if order not in (1,2):raise ValueError('supported massive orders are NLO=1 and one-heavy NNLO=2')
-        if order==2 and table is None:raise ValueError('one-heavy NNLO requires an explicit coefficient table')
+        if order not in (1,2):raise ValueError('supported massive orders are NLO=1 and NNLO=2')
+        if order==2 and table is None:raise ValueError('massive NNLO requires an explicit coefficient table')
         if not self.domain[0]<=anchor<=self.domain[1]:raise ValueError('matching anchor outside beta domain')
         grid=np.linspace(*self.domain,6000*refinement+1)
         if np.any(self.curve(grid)>=0):raise ValueError('nonnegative beta on the integration path')

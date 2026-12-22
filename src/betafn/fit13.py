@@ -49,6 +49,8 @@ def configuration(gf, options, windows, flows, operators):
         raise ValueError('Independent Fit13 is per operator: set common_continuum=False')
     if options.get('load_checkpoint',False) or options.get('save_checkpoint',False):
         raise ValueError('Fit13 does not reuse joint-fit checkpoints; keep load_checkpoint/save_checkpoint=False')
+    if options.get('matching_loops',3)==4:
+        raise ValueError('Fit13 supports matching_loops 0-3; four-loop matching is implemented for the compactified joint route')
     if options.get('matching_loops',3) in (0,1):
         from .fit13_low_matching import configure_low_matching
         return configure_low_matching(gf,options,windows)

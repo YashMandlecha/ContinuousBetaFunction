@@ -51,6 +51,12 @@ class BartlettDiagnostics:
     scan_lower_median_se_ratio: float
     scan_upper_median_se_ratio: float
     scan_max_abs_log_se_ratio: float
+    finite_sample_correction: bool = False
+    iid_centering_correction: float = 1.0
+    inner_iid_centering_correction: float = 1.0
+    effective_count_min: float = 0.0
+    effective_count_median: float = 0.0
+    autocorrelation_status: str = 'not-assessed'
 
     def as_dict(self) -> dict[str, int | float | str | bool]:
         return asdict(self)
@@ -326,13 +332,23 @@ def _lugsail_long_run_covariance(
     *,
     r: float,
     c: float,
+    finite_sample_correction: bool = False,
+    layout=None,
 ) -> tuple[_numpy.ndarray, _numpy.ndarray, int]:
     """Return lugsail and vanilla Bartlett estimates on the same history."""
-    vanilla = _bartlett_long_run_covariance(centered, bandwidth)
+    def estimate(lag):
+        if layout is not None:
+            from .robust import history_bartlett_factor
+            factor, correction = history_bartlett_factor(centered, lag, layout)
+            return len(centered) * (factor.T @ factor) * (1.0 if finite_sample_correction else correction)
+        result = _bartlett_long_run_covariance(centered, lag)
+        return result / centering_correction(len(centered), lag) if finite_sample_correction else result
+    vanilla = estimate(bandwidth)
     if r == 1.0 or c == 0.0:
         return vanilla, vanilla, bandwidth
-    inner_bandwidth = max(1, int(_numpy.floor(bandwidth / r)))
-    inner = _bartlett_long_run_covariance(centered, inner_bandwidth)
+    inner_bandwidth = (max(0, int(_numpy.floor((bandwidth + 1) / r)) - 1)
+                       if finite_sample_correction else max(1, int(_numpy.floor(bandwidth / r))))
+    inner = estimate(inner_bandwidth)
     lugsail = (vanilla - c * inner) / (1.0 - c)
     return 0.5 * (lugsail + lugsail.T), vanilla, inner_bandwidth
 
@@ -343,14 +359,25 @@ def _lugsail_long_run_variance(
     *,
     r: float,
     c: float,
+    finite_sample_correction: bool = False,
 ) -> _numpy.ndarray:
     vanilla = _bartlett_long_run_variance(centered, bandwidth)
+    if finite_sample_correction:
+        vanilla /= centering_correction(len(centered), bandwidth)
     if r == 1.0 or c == 0.0:
         return vanilla
-    inner = _bartlett_long_run_variance(
-        centered, max(1, int(_numpy.floor(bandwidth / r)))
-    )
+    inner_lag = (max(0, int(_numpy.floor((bandwidth + 1) / r)) - 1)
+                 if finite_sample_correction else max(1, int(_numpy.floor(bandwidth / r))))
+    inner = _bartlett_long_run_variance(centered, inner_lag)
+    if finite_sample_correction:
+        inner /= centering_correction(len(centered), inner_lag)
     return (vanilla - c * inner) / (1.0 - c)
+
+
+def centering_correction(n, lag):
+    """Exact IID expectation of the mean-centered Bartlett quadratic form."""
+    k = _numpy.arange(1, lag + 1)
+    return float(((n - 1) - 2 * _numpy.sum((1 - k / (lag + 1)) * (n - k)) / n) / n)
 
 
 def _project_covariance_to_psd(
@@ -447,6 +474,9 @@ def bartlett_spectral_covariance(
     lugsail_r: float = 1.0,
     lugsail_c: float = 0.5,
     psd_adjust: bool = True,
+    finite_sample_correction: bool = True,
+    layout=None,
+    relative_tolerance: float = 0.2,
 ) -> tuple[_numpy.ndarray, _numpy.ndarray, BartlettDiagnostics]:
     """Return means and their multivariate (lugsail-)Bartlett covariance.
 
@@ -456,11 +486,17 @@ def bartlett_spectral_covariance(
     """
     matrix = _as_history_matrix(values)
     n_configurations, n_observables = matrix.shape
-    automatic, tau = automatic_bartlett_bandwidth(
-        matrix,
-        window_factor=window_factor,
-        max_fraction=max_fraction,
-    )
+    if not _numpy.isfinite(relative_tolerance) or relative_tolerance <= 0:
+        raise ValueError('relative_tolerance must be positive and finite')
+    irregular = layout is not None and (len(layout) != 1 or
+        _numpy.any(_numpy.diff(layout[0]['coordinates']) != layout[0]['cadence']))
+    if irregular and bandwidth is None:
+        raise ValueError('Declare an explicit lag for gaps/replicas; automatic selection requires a regular history')
+    if irregular:
+        automatic, tau = bandwidth, _numpy.full(n_observables, _numpy.nan)
+    else:
+        automatic, tau = automatic_bartlett_bandwidth(
+            matrix, window_factor=window_factor, max_fraction=max_fraction)
     bandwidth_method = bandwidth_method.lower().replace("_", "-")
     if bandwidth_method not in ("self-consistent", "plugin"):
         raise ValueError("bandwidth_method must be 'self-consistent' or 'plugin'")
@@ -470,7 +506,7 @@ def bartlett_spectral_covariance(
         "plugin_median_ar_order": float("nan"),
         "plugin_standardized_marginals": True,
     }
-    if bandwidth_method == "plugin":
+    if bandwidth_method == "plugin" and not irregular:
         selected_bandwidth, plugin_metadata = plugin_bartlett_bandwidth(
             matrix, max_fraction=max_fraction
         )
@@ -480,6 +516,8 @@ def bartlett_spectral_covariance(
         bandwidth = selected_bandwidth
     else:
         bandwidth_method = "fixed"
+    if isinstance(bandwidth, bool) or int(bandwidth) != bandwidth:
+        raise ValueError('bandwidth must be an integer')
     bandwidth = int(bandwidth)
     maximum_lag = max(1, min(n_configurations - 2, int(n_configurations * max_fraction)))
     if not 1 <= bandwidth <= maximum_lag:
@@ -488,7 +526,7 @@ def bartlett_spectral_covariance(
         )
     lugsail_r = float(lugsail_r)
     lugsail_c = float(lugsail_c)
-    if lugsail_r < 1.0:
+    if not _numpy.isfinite(lugsail_r) or lugsail_r < 1.0:
         raise ValueError("lugsail_r must be at least one")
     if not 0.0 <= lugsail_c < 1.0:
         raise ValueError("lugsail_c must lie in [0, 1)")
@@ -497,6 +535,7 @@ def bartlett_spectral_covariance(
     centered = matrix - means
     long_run, vanilla_long_run, inner_bandwidth = _lugsail_long_run_covariance(
         centered, bandwidth, r=lugsail_r, c=lugsail_c,
+        finite_sample_correction=finite_sample_correction, layout=layout,
     )
     estimator = "bartlett" if lugsail_r == 1.0 or lugsail_c == 0.0 else "lugsail-bartlett"
     fallback_reason = ""
@@ -505,15 +544,17 @@ def bartlett_spectral_covariance(
     psd_relative_change = 0.0
     raw_covariance = long_run / n_configurations
     raw_eigenvalues = _numpy.linalg.eigvalsh(raw_covariance)
-    positive_diagonal = _numpy.all(_numpy.diag(raw_covariance) > 0.0)
+    active = _numpy.var(matrix, axis=0) > 0
+    positive_diagonal = _numpy.all(_numpy.diag(raw_covariance)[active] > 0.0)
     correlation_indefinite = False
     correlation_has_negative_modes = False
-    if positive_diagonal:
+    if positive_diagonal and active.any():
         # Covariance entries have observable-dependent units and can be much
         # smaller than one. An absolute floor of 1 in the eigenvalue tolerance
         # allowed invalid small covariances to bypass the requested PSD repair.
-        scales = _numpy.sqrt(_numpy.diag(raw_covariance))
-        correlation = raw_covariance / scales[:, None] / scales[None, :]
+        active_covariance = raw_covariance[_numpy.ix_(active, active)]
+        scales = _numpy.sqrt(_numpy.diag(active_covariance))
+        correlation = active_covariance / scales[:, None] / scales[None, :]
         correlation = 0.5 * (correlation + correlation.T)
         correlation_eigenvalues = _numpy.linalg.eigvalsh(correlation)
         roundoff = (64 * n_observables * _numpy.finfo(float).eps
@@ -521,18 +562,17 @@ def bartlett_spectral_covariance(
         correlation_indefinite = correlation_eigenvalues[0] < -roundoff
         correlation_has_negative_modes = correlation_eigenvalues[0] < 0.0
     if not positive_diagonal:
-        long_run = vanilla_long_run
-        fallback_reason = "nonpositive lugsail diagonal; reverted to vanilla Bartlett"
-        estimator = "bartlett-fallback"
+        raise ValueError('Nonpositive Lugsail variance on a nonconstant history; inspect bandwidth/r/c stability')
     elif correlation_indefinite or (psd_adjust and correlation_has_negative_modes):
         if not psd_adjust:
             raise ValueError(
                 "lugsail covariance is indefinite; enable psd_adjust or use vanilla Bartlett"
             )
         adjusted, psd_adjusted_eigenvalues, psd_relative_change = (
-            _project_covariance_to_psd(raw_covariance)
+            _project_covariance_to_psd(active_covariance)
         )
-        long_run = adjusted * n_configurations
+        long_run = _numpy.zeros_like(raw_covariance)
+        long_run[_numpy.ix_(active, active)] = adjusted * n_configurations
         psd_adjusted = True
     covariance_of_means = long_run / n_configurations
 
@@ -564,6 +604,7 @@ def bartlett_spectral_covariance(
     lower_se = _numpy.sqrt(_numpy.clip(
         _lugsail_long_run_variance(
             centered, lower_bandwidth, r=lugsail_r, c=lugsail_c,
+            finite_sample_correction=finite_sample_correction,
         )
         / n_configurations,
         0.0, None,
@@ -571,10 +612,18 @@ def bartlett_spectral_covariance(
     upper_se = _numpy.sqrt(_numpy.clip(
         _lugsail_long_run_variance(
             centered, upper_bandwidth, r=lugsail_r, c=lugsail_c,
+            finite_sample_correction=finite_sample_correction,
         )
         / n_configurations,
         0.0, None,
     ))
+    if irregular:
+        # Use the declared MC coordinates for both sensitivity estimates.
+        lower_se, upper_se = [
+            _numpy.sqrt(_numpy.maximum(0., _numpy.diag(_lugsail_long_run_covariance(
+                centered, lag, r=lugsail_r, c=lugsail_c,
+                finite_sample_correction=finite_sample_correction, layout=layout)[0]) / n_configurations))
+            for lag in (lower_bandwidth, upper_bandwidth)]
     scan_valid = (bartlett_se > 0.0) & (lower_se > 0.0) & (upper_se > 0.0)
     lower_ratios = lower_se[scan_valid] / bartlett_se[scan_valid]
     upper_ratios = upper_se[scan_valid] / bartlett_se[scan_valid]
@@ -583,6 +632,11 @@ def bartlett_spectral_covariance(
         _numpy.abs(_numpy.log(upper_ratios)),
     ])
     nonconstant = tau[_numpy.var(matrix, axis=0) > 0.0]
+    effective = _numpy.divide(_numpy.var(matrix, axis=0, ddof=1), _numpy.diag(covariance_of_means),
+                              out=_numpy.zeros(n_observables), where=_numpy.diag(covariance_of_means) > 0)[active]
+    stable = (not irregular and _numpy.all(scan_valid[active]) and scan_logs.size > 0
+              and float(scan_logs.max()) <= _numpy.log1p(relative_tolerance)
+              and not psd_adjusted and bandwidth < maximum_lag)
     diagnostics = BartlettDiagnostics(
         n_configurations=n_configurations,
         n_observables=n_observables,
@@ -606,6 +660,12 @@ def bartlett_spectral_covariance(
         lugsail_r=lugsail_r,
         lugsail_c=lugsail_c,
         lugsail_inner_bandwidth=inner_bandwidth,
+        finite_sample_correction=finite_sample_correction,
+        iid_centering_correction=centering_correction(n_configurations, bandwidth) if layout is None else float('nan'),
+        inner_iid_centering_correction=centering_correction(n_configurations, inner_bandwidth) if layout is None else float('nan'),
+        effective_count_min=float(effective.min()) if effective.size else 0.,
+        effective_count_median=float(_numpy.median(effective)) if effective.size else 0.,
+        autocorrelation_status='bandwidth-stable' if stable else 'unresolved-bandwidth-or-covariance',
         raw_min_eigenvalue=float(raw_eigenvalues[0]),
         psd_adjusted=psd_adjusted,
         psd_adjusted_eigenvalues=psd_adjusted_eigenvalues,
@@ -644,6 +704,9 @@ def bartlett_spectral_average(
     lugsail_c: float = 0.5,
     psd_adjust: bool = True,
     return_diagnostics: bool = False,
+    finite_sample_correction: bool = True,
+    layout=None,
+    relative_tolerance: float = 0.2,
 ):
     """Average a complete ensemble using one joint Bartlett covariance.
 
@@ -672,6 +735,8 @@ def bartlett_spectral_average(
         lugsail_r=lugsail_r,
         lugsail_c=lugsail_c,
         psd_adjust=psd_adjust,
+        finite_sample_correction=finite_sample_correction, layout=layout,
+        relative_tolerance=relative_tolerance,
     )
     estimates = _gvar.gvar(means, covariance)
     result = {key: estimates[index] for index, key in enumerate(keys)}
@@ -708,6 +773,7 @@ def original_bartlett_spectral_covariance(values, **kwargs):
     kwargs.setdefault("bandwidth_method", "self-consistent")
     kwargs["lugsail_r"] = 1.0
     kwargs["lugsail_c"] = 0.5
+    kwargs['finite_sample_correction'] = False
     return bartlett_spectral_covariance(values, **kwargs)
 
 
@@ -716,4 +782,5 @@ def original_bartlett_spectral_average(data: dict, process=None, **kwargs):
     kwargs.setdefault("bandwidth_method", "self-consistent")
     kwargs["lugsail_r"] = 1.0
     kwargs["lugsail_c"] = 0.5
+    kwargs['finite_sample_correction'] = False
     return bartlett_spectral_average(data, process=process, **kwargs)

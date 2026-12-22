@@ -43,6 +43,7 @@ options.update(EXISTING_QCD_SITE=site, RUNDEC_MODULE_DIR=site,
 options.setdefault('RUN_PHYSICAL_SCALE',False)
 options.setdefault('RUN_ALPHA_S',False)
 options.setdefault('RUN_LAMBDA_SYSTEMATICS',False)
+options.setdefault('RUN_PRESENTATION_PLOTS',False)  # optional slide exports, not standard diagnostics
 Path(os.environ['BETAFN_RUN_CONFIG']).write_text(json.dumps(options,indent=2)+'\n')
 PY
 args=(--config "${run_config}" --data-dir "${BETAFN_DATA_DIR}"

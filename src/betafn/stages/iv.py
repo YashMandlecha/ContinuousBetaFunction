@@ -95,6 +95,7 @@ class InfiniteVolumeMixin:
         model_average: bool = False,
         v: int = 1,
         thin: int = 1,
+        error_scaling: str | None = None,
     ):
         """Extrapolate to infinite volume at fixed bare coupling and flow time."""
         self._require_avg_data("iv_xtrp")
@@ -152,7 +153,62 @@ class InfiniteVolumeMixin:
                 msg += " in " + str(self._stop_timer()) + " secs"
                 print(msg)
 
+        if error_scaling is not None:
+            self.scale_iv_errors(error_scaling, v=v)
         _gc.collect()
+
+    def scale_iv_errors(self, policy: str = "birge-pooled", v: int = 1):
+        """Widen IV results when the 1/V fits are statistically inconsistent.
+
+        PDG/Birge scale factor S = sqrt(max(1, sum chi2 / sum dof)) pooled over
+        the flow times of one (coupling, quantity, flow, operator) trajectory;
+        pooling avoids a noisy, time-jagged factor from fits with 1--3 dof.
+        Each fitted parameter p becomes mean(p) + S (p - mean(p)): a linear map,
+        so every correlation (across times, operators, g2/beta and with the
+        original ensembles) is kept while all variances grow by S^2.  The
+        unscaled fits and the factors are kept in infinite_volume.metadata.
+        S < 1 is never applied (errors are not shrunk on a good chi2).
+        """
+        import numpy as _np
+        import gvar as _gv
+        if policy not in ("birge-pooled", "birge-pointwise"):
+            raise BetaFunctionException("error_scaling must be 'birge-pooled' or 'birge-pointwise'")
+        meta = self.infinite_volume.metadata
+        if "unscaled_fits" in meta:
+            raise BetaFunctionException("IV errors are already scaled; rerun iv_xtrp")
+        def _tree(node):  # copy the dict structure, share the (immutable) GVars
+            return {k: _tree(val) for k, val in node.items()} if isinstance(node, dict) else node
+        meta["unscaled_fits"] = _tree(self.iv_fits)
+        table = []
+        for coupling, by_x in self.iv_fits.items():
+            for x, by_flow in by_x.items():
+                for flow, by_obs in by_flow.items():
+                    for obs, by_time in by_obs.items():
+                        quality = self.iv_qof[coupling][x][flow][obs]
+                        times = [t for t in by_time if t in quality and quality[t]["dof"] > 0]
+                        if not times:
+                            continue
+                        chi2 = _np.array([quality[t]["chi2"] for t in times], float)
+                        dof = _np.array([quality[t]["dof"] for t in times], float)
+                        pooled = float(chi2.sum() / dof.sum())
+                        for t, c2, d in zip(times, chi2, dof):
+                            ratio = pooled if policy == "birge-pooled" else float(c2 / d)
+                            factor = float(_np.sqrt(max(1.0, ratio)))
+                            if factor > 1.0:
+                                params = by_time[t]
+                                by_time[t] = _gv.BufferDict({k: (_gv.mean(val) + factor * (val - _gv.mean(val)))
+                                                             for k, val in params.items()})
+                        table.append(dict(coupling=coupling, quantity=x, flow=flow, operator=obs,
+                                          times=len(times), pooled_chi2_per_dof=pooled,
+                                          scale_factor=float(_np.sqrt(max(1.0, pooled))),
+                                          policy=policy))
+        meta["error_scaling"] = dict(policy=policy, table=table,
+            note="PDG/Birge factor; conditional on the 1/V model being the right family. "
+                 "A model systematic for alternative finite-volume forms is separate.")
+        if v >= 1 and table:
+            factors = _np.array([row["scale_factor"] for row in table])
+            print(f"IV error scaling ({policy}): {int((factors > 1).sum())}/{len(factors)} trajectories widened; "
+                  f"median S={_np.median(factors):.3f}, max S={factors.max():.3f}", flush=True)
 
     def infinite_volume_curve(
         self,

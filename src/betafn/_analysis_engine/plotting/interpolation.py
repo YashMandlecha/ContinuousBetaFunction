@@ -46,7 +46,7 @@ class InterpolatedBetaVsCoupling(Plot):
     show_data: bool = True
     show_members: bool = False
     time_palette: str = "viridis"
-    perturbative_loops: tuple[int, ...] = (1, 2, 3)
+    perturbative_loops: tuple[int, ...] = (1, 2, 3, 4)
     perturbative_range: tuple[float, float] | None = None
     source: InterpolationResult | None = None
 
@@ -74,7 +74,7 @@ class InterpolatedBetaVsCoupling(Plot):
             raise PlottingError('perturbative_loops must not contain duplicates')
         try:
             for order in self.perturbative_loops:
-                validate_loops(order)
+                validate_loops(order, 4)
             for limits in (self.coupling_range, self.perturbative_range):
                 if limits is not None:
                     validate_coupling_range(limits)
@@ -207,11 +207,12 @@ def _render(
             xlim, ylim = axis.get_xlim(), axis.get_ylim()
             refs: list[Line2D] = []
             limits = plot.perturbative_range or (max(0., xlim[0]), xlim[1])
-            for loops in plot.perturbative_loops:
+            from ._perturbative import known_loops, loop_label, loop_linestyle
+            for loops in known_loops(result.theory, plot.perturbative_loops):
                 x = np.linspace(*limits, 200)
                 y = result.theory.over_g4(x, loops=loops) if plot.normalized else result.theory(x, loops=loops)
-                line, = axis.plot(x, y, color='.2', linestyle={1: ':', 2: '--', 3: '-'}[loops],
-                                  linewidth=style.line_width*1.2, label=f'{loops}-loop', zorder=5)
+                line, = axis.plot(x, y, color='.2', linestyle=loop_linestyle(loops),
+                                  linewidth=style.line_width*1.2, label=loop_label(loops), zorder=5)
                 refs.append(line)
             axis.set_xlim(xlim)
             axis.set_ylim(ylim)

@@ -27,6 +27,7 @@ from ..stages.iv import InfiniteVolumeResult
 from .collection import FigureCollection
 from .plots import Plot
 from .style import PlotStyle
+from ._perturbative import known_loops, loop_label, loop_linestyle
 
 if TYPE_CHECKING:
     from ..coupling import RunningCoupling
@@ -246,7 +247,7 @@ class FiniteVolumePoolingBeta(_PoolingPlot):
     times: tuple[float, float] = (4.0, 6.0)
     points: int = 41
     weak: float = 3.6
-    perturbative_loops: tuple[int, ...] = (1, 2, 3)
+    perturbative_loops: tuple[int, ...] = (1, 2, 3, 4)
 
     def render(self, coupling: RunningCoupling, *, style: PlotStyle, legend: bool) -> FigureCollection:
         from matplotlib.lines import Line2D
@@ -294,9 +295,10 @@ class FiniteVolumePoolingBeta(_PoolingPlot):
                     axis.plot(g, y, color=color, linewidth=.9)
                 low, high = axis.get_xlim(); ylow, yhigh = axis.get_ylim()
                 grid = np.linspace(max(low, 1e-3), high, 300)
-                for loops, dash in zip(self.perturbative_loops, (":", "--", "-.", (0, (1, 3)))):
+                for loops in known_loops(theory, self.perturbative_loops):
+                    dash = loop_linestyle(loops, alternate=True)
                     value = np.asarray(theory.over_g4(grid, loops=loops) if power == 2 else theory(grid, loops=loops))
-                    axis.plot(grid, value, linestyle=dash, color="0.3", linewidth=1, label=f"GF {loops}-loop")
+                    axis.plot(grid, value, linestyle=dash, color="0.3", linewidth=1, label=loop_label(loops, "GF "))
                 axis.set_xlim(low, high); axis.set_ylim(ylow, yhigh)
                 axis.set_xlabel(r"$g^2_{\mathrm{GF}}$", fontsize=style.label_size)
                 axis.set_ylabel(ylabel, fontsize=style.label_size)
@@ -315,8 +317,8 @@ class FiniteVolumePoolingBeta(_PoolingPlot):
             figure.suptitle(rf"{flow}/{observable}, $t/a^2$ {self.times[0]:g}--{self.times[1]:g}", fontsize=style.label_size)
             if legend:
                 handles = [Patch(color=BEFORE, alpha=.5, label="per bare coupling"), Patch(color=AFTER, alpha=.5, label="pooled"),
-                           *[Line2D([], [], linestyle=d, color="0.3", label=f"GF {l}-loop")
-                             for l, d in zip(self.perturbative_loops, (":", "--", "-.", (0, (1, 3))))]]
+                           *[Line2D([], [], linestyle=loop_linestyle(l, alternate=True), color="0.3", label=loop_label(l, "GF "))
+                             for l in known_loops(theory, self.perturbative_loops)]]
                 axes[0, 0].legend(handles=handles, frameon=False, fontsize=style.legend_size*.6)
             figures[f"{flow}-{observable}"] = figure
         return _collection(figures)

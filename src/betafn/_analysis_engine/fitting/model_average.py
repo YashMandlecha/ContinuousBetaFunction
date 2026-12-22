@@ -179,6 +179,77 @@ def _primary_covariance_factor(covariance):
     return scales[:,None]*root
 
 
+def _evalcov_blocks_compressed(g):
+    """gv.evalcov_blocks(g, compress=True), line-for-line (gvar 13.1.7 _utilities.pyx),
+    except that each connected component's members are taken from one stable argsort
+    of the component labels instead of scanning all variables per component
+    (`allvar[key == ib]`), which is quadratic: ~4 min for 8e5 singleton primaries.
+    The returned index arrays, block order, matrices and SDs are identical.
+    """
+    from scipy.sparse.csgraph import connected_components
+    from scipy.sparse import csr_matrix
+    varlist = np.array(g).flat[:]
+    nvar = len(varlist)
+    if nvar <= 0:
+        return [(np.array([], dtype=np.intp), np.array([]))]
+    if nvar == 1:
+        return [(np.array([0], dtype=np.intp), np.array([varlist[0].sdev]))]
+    cov = varlist[0].cov
+    ivlist_id = {}
+    ivlist_idset = {}
+    ivset_iv = [set() for _ in range(nvar)]
+    nzeros = 0
+    for iv, gi in enumerate(varlist):
+        if gi.cov is not cov:
+            raise ValueError('Incompatible GVars.')
+        idset = frozenset(cov.blockid(int(i)) for i in gi.internaldata[1].indices())
+        if idset not in ivlist_idset:
+            for id_ in idset:
+                if id_ not in ivlist_id:
+                    ivlist_id[id_] = [iv]
+                else:
+                    ivlist_id[id_].append(iv)
+                ivset_iv[iv].update(ivlist_id[id_])
+            ivlist_idset[idset] = list(ivset_iv[iv])
+        else:
+            ivlist_idset[idset].append(iv)
+            ivset_iv[iv] = set(ivlist_idset[idset])
+        nzeros += iv - len(ivset_iv[iv]) + 1
+    nvalmax = nvar*(nvar+1)//2
+    if nzeros <= nvalmax/2:
+        return gv.evalcov_blocks_dense(varlist, compress=True, verify=False)
+    counts = np.fromiter((len(s) for s in ivset_iv), dtype=np.intp, count=nvar)
+    rows = np.repeat(np.arange(nvar, dtype=np.intp), counts)
+    cols = np.fromiter((j for s in ivset_iv for j in s), dtype=np.intp, count=int(counts.sum()))
+    graph = csr_matrix((np.ones(len(rows), dtype=np.int8), (rows, cols)))
+    nb, key = connected_components(graph, directed=False)
+    order = np.argsort(key, kind='stable')
+    bounds = np.searchsorted(key[order], np.arange(nb+1))
+    blocks = [([], [])]
+    for ib in range(nb):
+        idx = order[bounds[ib]:bounds[ib+1]]
+        if len(idx) == 1:
+            i = idx[0]
+            blocks[0][0].append(i)
+            blocks[0][1].append(varlist[i].sdev)
+        else:
+            bcov = gv.evalcov(varlist[idx], verify=False)
+            allbcov = np.arange(bcov.shape[0])
+            snb, skey = connected_components(bcov != 0, directed=False, connection='strong')
+            for sib in range(snb):
+                sidx = idx[skey == sib]
+                if len(sidx) == 1:
+                    i = sidx[0]
+                    blocks[0][0].append(i)
+                    blocks[0][1].append(varlist[i].sdev)
+                else:
+                    bidx = allbcov[skey == sib]
+                    sbcov = np.array(bcov[bidx[:, None], bidx])
+                    blocks.append((np.array(sidx, dtype=np.intp), sbcov))
+    blocks[0] = (np.array(blocks[0][0], dtype=np.intp), np.array(blocks[0][1], dtype=float))
+    return blocks
+
+
 @dataclass(frozen=True)
 class IndependentFluctuations:
     """Lazy independent model worlds, sharing one factorization of source blocks.
@@ -204,7 +275,7 @@ class IndependentFluctuations:
                                      cov=self.sources[0].cov)
         positions = {int(item[1].indices()[0]): i for i, item in enumerate(gv.disassemble(dependencies))}
         blocks: list[tuple[np.ndarray, np.ndarray]] = []
-        for indices, covariance in gv.evalcov_blocks(dependencies, compress=True):
+        for indices, covariance in _evalcov_blocks_compressed(dependencies):
             if not len(indices):
                 continue
             if covariance.ndim == 1:

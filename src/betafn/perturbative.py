@@ -40,7 +40,23 @@ class PerturbativeBetaFunction:
 
         self.nrm = 4.0 * _numpy.pi
         self.b = [coef / self.nrm ** (order + 1) for order, coef in enumerate([b0, b1, b2])]
+        # Four-loop GF coefficient (SU(3), tabulated nf only). Kept out of
+        # ``self.b`` so every three-loop consumer is unchanged; see
+        # _analysis_engine/theory/four_loop_gf.py for source and caveats.
+        from ._analysis_engine.theory import four_loop_gf as _four_loop
+        self.nf, self.nc = nf, nc
+        self.b3_gf = _four_loop.b3_gf(nf, nc)[0] if _four_loop.available(nf, nc) else None
+        self.max_loops = 3 if self.b3_gf is None else 4
+
+    def series(self, loops: int = 3):
+        """``b``-style coefficients (b_k/(4 pi)^(k+1)) through ``loops``; 4 adds b3^GF."""
+        if loops not in range(1, self.max_loops + 1):
+            raise ValueError(f'loops must be 1..{self.max_loops} for this theory')
+        values = list(self.b[:loops])
+        if loops == 4:
+            values.append(self.b3_gf / self.nrm**4)
+        return values
 
     def __call__(self, x, loops: int = 3):
-        beta_function = sum(coef * (x / self.nrm) ** (order + 2) for order, coef in enumerate(self.b) if order < loops)
+        beta_function = sum(coef * (x / self.nrm) ** (order + 2) for order, coef in enumerate(self.series(loops)))
         return -self.nrm * beta_function

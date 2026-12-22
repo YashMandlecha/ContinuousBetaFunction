@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field, replace
 from enum import Enum
 from functools import lru_cache
+from functools import cached_property
 from importlib import resources
 from pathlib import Path
 from typing import Callable, TYPE_CHECKING
@@ -341,6 +342,49 @@ class EnergyCoefficients:
         return (self._table.interpolants['e200RSOS'](x)+3*self._table.interpolants['e201RSOS'](x)
                 +9*(-20/81+2*np.pi**2/27))
 
+    @cached_property
+    def _small_mass_form(self):
+        """Coefficients c of e20(z)-C20 = z(c0+c1 ln z+c2 ln^2 z) below the table.
+
+        Value and slope match the author spline at the lowest node exactly (no
+        kink for the optimizer); the remaining freedom is a least-squares fit to
+        the first six nodes. Used only for z below the support (u, d quarks,
+        z ~ 1e-6..1e-5), where |e20-C20| <~ 3e-3 and the different admissible
+        small-z forms differ by about that much: below 1e-5 of the coupling.
+        """
+        from ..theory.flow_constants import C20
+        grid=np.asarray(self._table.grid[:6],float)
+        values=self.e20_vector(grid)-C20
+        z1=grid[0];x1=np.log(z1)
+        slope=sum(float(self._table.interpolants[name].derivative()(x1))*weight
+                  for name,weight in (('e200RSOS',1.),('e201RSOS',3.)))/z1
+        basis=lambda z:np.stack([z,z*np.log(z),z*np.log(z)**2],axis=-1)
+        dbasis=np.array([1.,np.log(z1)+1.,np.log(z1)**2+2*np.log(z1)])
+        constraints=np.vstack([basis(np.array([z1]))[0],dbasis]);target=np.array([values[0],slope])
+        particular=np.linalg.lstsq(constraints,target,rcond=None)[0]
+        null=np.linalg.svd(constraints)[2][-1]
+        design=basis(grid)
+        step=float(np.linalg.lstsq((design@null)[:,None],values-design@particular,rcond=None)[0][0])
+        coefficients=particular+step*null
+        if not np.allclose(constraints@coefficients,target,rtol=1e-10,atol=1e-12):
+            raise ChiralScaleError('small-mass e20 continuation failed to match the table')
+        return coefficients
+
+    def e20_extended(self,z):
+        """e20 for 0 < z <= support maximum: the author table on its support and
+        the matched small-mass continuation below it (light flavours only)."""
+        from ..theory.flow_constants import C20
+        z=np.asarray(z,float)
+        if not np.isfinite(z).all() or np.any(z<=0) or np.any(z>self.domain[1]):
+            raise ChiralScaleError('quark m^2 t outside author coefficient support')
+        low=z<self.domain[0]
+        result=np.empty(z.shape)
+        if np.any(~low):result[~low]=self.e20_vector(z[~low])
+        if np.any(low):
+            zl=z[low]
+            result[low]=C20+np.stack([zl,zl*np.log(zl),zl*np.log(zl)**2],axis=-1)@self._small_mass_form
+        return result
+
 
 @dataclass(frozen=True)
 class ChiralScalePlan:
@@ -411,6 +455,14 @@ class ChiralScaleResult:
     limitations: tuple[str, ...]
     _record_json: str = field(repr=False,compare=False)
 
+    @cached_property
+    def _display_moments(self):
+        from ..core.uncertainty import standard_deviations
+        center=float(gv.mean(self.t0_fm2))
+        sd=float(standard_deviations([[self.t0_fm2]])[0][0])
+        radius=float(np.sqrt(8*center))
+        return center,sd,radius,4/radius*sd
+
     @property
     def sqrt_t0_fm(self):return gv.sqrt(self.t0_fm2)
 
@@ -432,12 +484,20 @@ class ChiralScaleResult:
     def to_record(self):
         """Return a detached versioned record; mutating it cannot alter this result."""
         result=json.loads(self._record_json)
-        result['smearing_radius_fm']=record([self.smearing_radius_fm])
+        # Evaluate the immutable live marginal once, including after an
+        # explicit dataclasses.replace; never trust stale detached metadata.
+        center,sd,radius,radius_sd=self._display_moments
+        radius_variance=radius_sd**2
+        result['t0_fm2']=dict(mean=[center],sdev=[sd],covariance=[[sd**2]])
+        result['smearing_radius_fm']=dict(mean=[float(radius)],
+            sdev=[float(np.sqrt(radius_variance))],covariance=[[float(radius_variance)]])
         result['smearing_radius_definition']=self.smearing_radius_definition
         return result
 
     def report(self):
-        return (f'Conditional all-four-massless t0 = {self.t0_fm2} fm^2\n'
+        center,sd,_,_=self._display_moments
+        display=gv.gvar_factory()(center,sd)
+        return (f'Conditional all-four-massless t0 = {display} fm^2\n'
                 f'Metric: {self.plan.metric.value}; Q={self.diagnostics.quality:.4g}; '
                 f'converged={self.diagnostics.converged}; boundary={self.diagnostics.at_boundary}\n'
                 'Original physical, beta and mass covariance propagated; weights fixed.\n'
@@ -504,7 +564,7 @@ class ChiralScaleCalculation:
         if plan.power_family in MATCHED_FAMILIES:provenance+=(OPERATOR_SOURCE,)
         limitations=physical.limitations+beta.validation.limitations+(
             'All four masses tend to zero at fixed Nf=4 UV normalization.',
-            'One-heavy NNLO omits mixed charm-strange NNLO terms; lighter flavours are NLO.' if plan.mass_order==2 else 'Massive identity coefficient is truncated at NLO.',
+            'Massive NNLO: D2 for c and s from the author table, u and d from its matched small-mass continuation, plus mixed D11 pair terms.' if plan.mass_order==2 else 'Massive identity coefficient is truncated at NLO.',
             'Finite-order matching, power corrections and cutoff choices are not a completed systematic budget.',
             'Local source propagation holds the estimated covariance and fit weights fixed; nonlinear closure required.')
         if plan.power_family in MATCHED_FAMILIES:

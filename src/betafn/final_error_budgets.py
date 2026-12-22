@@ -26,7 +26,7 @@ def native_sampling_sources(bf):
 
 
 def write_final_budget(value,output_root,*,name,statistical_sources=(),
-                       systematics=(),source_terms=None,unassessed=(),show=True):
+                       systematics=(),source_terms=None,unassessed=(),show=True,variance=None):
     """Report one blinded final quantity with uncertainty categories kept explicit.
 
     systematics: dicts with name, relative_sd_percent, provenance. These are
@@ -36,7 +36,10 @@ def write_final_budget(value,output_root,*,name,statistical_sources=(),
     """
     import matplotlib.pyplot as plt
     from IPython.display import display
-    mean=float(gv.mean(value));variance=float(gv.sdev(value))**2
+    # variance: optional already-verified propagated variance of value (gvar's own
+    # costs O(n^2) in its ancestors: minutes for alpha_s with ~1e6 of them).
+    mean=float(gv.mean(value))
+    variance=float(gv.sdev(value))**2 if variance is None else float(variance)
     if not np.isfinite(mean) or mean==0 or not np.isfinite(variance):
         raise ValueError('Error percentages require a finite nonzero final estimate')
     rows=[]
@@ -132,6 +135,10 @@ def alpha_error_budget(result,bf,output_root,*,show=True):
     return write_final_budget(value,output_root,name='alpha5_mz',
         statistical_sources=() if budget['source_terms'] else native_sampling_sources(bf),systematics=systematics,
         source_terms=budget['source_terms'] or None,show=show,
+        # J C J^T over the joint inputs; the engine budget checked it against the
+        # propagated (primary-factor) variance of this value to 2e-6.
+        variance=budget['input_variance'],
         unassessed=('unprovided upstream model/volume/mass variations',
-                    'unresolved physical autocorrelation and unmeasured calibration/history covariance',
+                    *budget.get('source_partition_limitations',
+                        ('unresolved physical autocorrelation and unmeasured calibration/history covariance',)),
                     'physical finite-volume and sea-tuning corrections'))

@@ -91,7 +91,9 @@ def test_two_combined_figures_keep_each_coefficient_prior_and_cell_executes(engi
     with mpl.rc_context({'text.usetex':True}):
         exec(compile(''.join(cell['source']),'parameter cell','exec'),scope)
     assert 'compactified_eb_audit' in scope
-    assert len(list((tmp_path/'cell').glob('*.pdf')))==2
+    # Prior-units figure plus the two raw-unit coefficient figures.
+    assert len(list((tmp_path/'cell').glob('*.pdf')))==3
+    assert (tmp_path/'cell'/'compactified_prior_vs_fit.pdf').exists()
 
 
 def test_lambda_and_alpha_error_flows_close_and_keep_shared_covariance(engine,tmp_path):

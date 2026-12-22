@@ -13,6 +13,7 @@ import hashlib
 import importlib.metadata
 import json
 import os
+import shutil
 import platform
 import tempfile
 import time
@@ -60,6 +61,7 @@ class RunRecorder:
     def __init__(self, notebook):
         self.notebook=Path(notebook).resolve();self.root=None;self.run=None
         self.seen=set();self.parent=None;self.pending=None
+        self._cell_ids={}
 
     def start(self,namespace,*,reason):
         root=Path(namespace.get('RUN_RECORD_ROOT',self.notebook.parent/'notebook_run_records'))
@@ -84,6 +86,9 @@ class RunRecorder:
             for p in sorted(source_root.glob('*.py'))}
         self.run['implementation_sha256'].update({str(p.relative_to(source_root)):hashlib.sha256(p.read_bytes()).hexdigest()
             for p in sorted((source_root/'_analysis_engine').rglob('*.py'))})
+        for directory in ('processing','base','stages'):
+            self.run['implementation_sha256'].update({str(p.relative_to(source_root)):hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in sorted((source_root/directory).rglob('*.py'))})
         atomic(root/'latest.json',dict(run_id=identifier,record=str(self.root/'run.json')))
 
     def identify(self,source):
@@ -93,12 +98,20 @@ class RunRecorder:
         if first.startswith('# ANALYSIS CONTROL PANEL'):return 'analysis-control-panel'
         if first.startswith(('# RUN RECORDING AND PHYSICAL-SCALE REUSE','# SHARED DATA PREPARATION')):
             return 'preparation-controls'
+        # Existing notebook recorder instances survive a plotting/helper reload.
+        if not hasattr(self,'_cell_ids'):self._cell_ids={}
+        normalized=source.strip()
+        if normalized in self._cell_ids:return self._cell_ids[normalized]
         try:
             n=json.loads(self.notebook.read_text())
             for c in n['cells']:
-                if c.get('cell_type')=='code' and ''.join(c['source']).strip()==source.strip():return c.get('id')
+                if c.get('cell_type')=='code':
+                    self._cell_ids.setdefault(''.join(c['source']).strip(),c.get('id'))
+            if normalized in self._cell_ids:return self._cell_ids[normalized]
         except (OSError,ValueError):pass
-        return 'interactive-'+hashlib.sha256(source.encode()).hexdigest()[:12]
+        cell_id='interactive-'+hashlib.sha256(source.encode()).hexdigest()[:12]
+        self._cell_ids[normalized]=cell_id
+        return cell_id
 
     def begin(self,namespace,cell_id,source):
         if not namespace.get('RECORD_NOTEBOOK_RUNS',False) or namespace.get('_VALIDATE_ONLY'):return
@@ -126,7 +139,9 @@ class RunRecorder:
                 for f in traceback.extract_tb(error.__traceback__)]
         self.run['cells'].append(entry);self.run['options']=_options(namespace);self.run.pop('active_cell',None)
         self.run['status']='failed' if error else 'in progress'
+        capture_started=time.monotonic()
         if not error:self.capture(namespace,cell_id)
+        entry['recording_seconds']=time.monotonic()-capture_started
         if cell_id=='full-strong-rundec-cell' and not error:
             self.run['status']='final alpha stage completed; diagnostics may follow'
         self.seen.add(cell_id)
@@ -143,29 +158,39 @@ class RunRecorder:
                 atomic(folder/'raw_inventory.json',[_stat(p) for p in sorted(root.glob('*.bin'))])
         if cell_id in ('926de912','7997e199','hybrid-stage-3-iv-run') and ns.get('bf') is not None:
             bf=ns['bf'];label={'926de912':'processing','7997e199':'chiral','hybrid-stage-3-iv-run':'infinite_volume'}[cell_id]
-            arrays={}
+            from .numeric_uncertainty import standard_deviations
+            arrays={};pending_scalar=[]
             def pack(value,path):
                 if isinstance(value,gv.GVar):
-                    arrays[path]=np.array([float(gv.mean(value)),float(gv.sdev(value))]);return {'array':path,'fields':['mean','sd']}
+                    pending_scalar.append((path,value));return {'array':path,'fields':['mean','sd']}
                 if isinstance(value,(Mapping,gv.BufferDict)):
                     return {str(k):pack(v,path+'/'+str(k)) for k,v in value.items()}
                 if isinstance(value,(list,tuple,np.ndarray)):
                     a=np.asarray(value,dtype=object)
                     if a.size and all(isinstance(v,(gv.GVar,float,int,np.number)) for v in a.flat):
-                        arrays[path+'/mean']=np.asarray(gv.mean(a),float);arrays[path+'/sd']=np.asarray(gv.sdev(a),float)
+                        arrays[path+'/mean']=np.asarray(gv.mean(a),float)
+                        arrays[path+'/sd']=standard_deviations([a.ravel()])[0].reshape(a.shape)
                         return {'mean_array':path+'/mean','sd_array':path+'/sd','shape':a.shape}
                     return [pack(v,path+'/'+str(i)) for i,v in enumerate(value)]
                 return public(value)
             target=bf.iv_fits if label=='infinite_volume' else bf.avg_data
             data['values']=pack(target,label)
             if label=='infinite_volume':data['quality']=public(getattr(bf,'iv_qof',{}))
-            if label=='processing':data['covariance_diagnostics']=public(getattr(bf,'covariance_estimator_diagnostics',{}))
+            if label=='processing':
+                data['covariance_diagnostics']=public(getattr(bf,'covariance_estimator_diagnostics',{}))
+                data['history_audits']=public(getattr(bf,'history_audits',{}))
+                data['autocorrelation_calibration']=public(getattr(bf,'autocorrelation_calibration',None))
             if label=='chiral':
                 data['fit_coefficients']=pack(getattr(bf,'ch_fits',{}),'chiral/fits')
                 data['fit_quality']=pack(getattr(bf,'ch_qof',{}),'chiral/quality')
                 chiral=getattr(bf,'chiral',None)
                 for name in ('fits','qof','fit_params','p','fit_results'):
                     if hasattr(chiral,name):data[name]=pack(getattr(chiral,name),'chiral/'+name)
+            # Bound derivative scratch while batching scalar fit dictionaries.
+            for start in range(0,len(pending_scalar),256):
+                chunk=pending_scalar[start:start+256]
+                errors=standard_deviations([[v for _,v in chunk]])[0]
+                for (key,value),sd in zip(chunk,errors):arrays[key]=np.array([float(gv.mean(value)),sd])
             np.savez_compressed(folder/f'{label}_values.npz',**arrays)
             data['numeric_sidecar']=_stat(folder/f'{label}_values.npz',content=True)
         if cell_id=='toolkit-run-cell' and ns.get('compactified_result') is not None:
@@ -180,14 +205,28 @@ class RunRecorder:
                         prediction_within_covariance=public(np.asarray(m.prediction_covariance))))
                 data['curves'].append(curve)
         if cell_id=='toolkit-lambda-computation' and ns.get('toolkit_lambda'):
+            from .numeric_uncertainty import standard_deviations
             data['lambda']={}
             for op,r in ns['toolkit_lambda'].items():
+                def moments(scheme):
+                    if hasattr(r,'marginal_stats'):mean,sd=r.marginal_stats(scheme)
+                    else:
+                        value=r.value(scheme).value
+                        mean=float(gv.mean(value));sd=float(standard_deviations([[value]])[0][0])
+                    return dict(mean=mean,sd=sd)
                 data['lambda'][op]=dict(blind_id=r.gradient_flow.blind_id,reference_coupling=r.reference_coupling,
                     tolerance=r.configuration.tolerance,integration_steps=r.integration_steps,
-                    values={scheme:dict(mean=float(gv.mean(r.value(scheme).value)),sd=float(gv.sdev(r.value(scheme).value))) for scheme in ('GF','MSbar')},
+                    values={scheme:moments(scheme) for scheme in ('GF','MSbar')},
                     regional_covariance=np.asarray(r.regional_covariance).tolist())
         if cell_id=='toolkit-chiral-cell' and ns.get('chiral_result') is not None:
-            ns['chiral_result'].save(folder/'physical_scale.json')
+            source=ns.get('_chiral_exported_path')
+            if (ns.get('_chiral_exported_result') is ns['chiral_result'] and source is not None
+                    and Path(source).is_file() and hashlib.sha256(Path(source).read_bytes()).hexdigest()==ns.get('_chiral_exported_sha256')):
+                shutil.copyfile(source,folder/'physical_scale.json')
+                data['export_reused']=True
+            else:
+                ns['chiral_result'].save(folder/'physical_scale.json')
+                data['export_reused']=False
             data['physical_scale']=_stat(folder/'physical_scale.json',content=True)
             data['source']=ns.get('CHIRAL_SCALE_RESULT_SOURCE','unknown')
             data['cache_record']=public(ns.get('chiral_cache_record'))

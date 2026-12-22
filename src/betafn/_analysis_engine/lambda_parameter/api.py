@@ -7,6 +7,7 @@ Integration uses gvar.ode.Integrator (adaptive Runge--Kutta) with shared GVars.
 """
 from __future__ import annotations
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 from typing import Any, TYPE_CHECKING
 import json
@@ -165,6 +166,24 @@ class LambdaResult:
         factor=LambdaMatching(self.functions.nf,self.functions.nc).factor(LambdaScheme.GradientFlow,scheme)
         return self.gradient_flow.converted(factor,scheme.value)
 
+    @cached_property
+    def _gf_marginal(self):
+        """Exact existing blinded-value variance through primary factors, once.
+
+        This changes report/export cost only. Scientific GVars, regional
+        covariance and integration are untouched; no independence assumption
+        or reconstruction from marginal regional errors is used.
+        """
+        value=self.gradient_flow.value
+        covariance=source_covariance((value,))
+        return float(gv.mean(value)),float(np.sqrt(covariance[0,0]))
+
+    def marginal_stats(self,scheme: LambdaScheme = LambdaScheme.GradientFlow):
+        """Mean/SD for display; same fixed scheme factor and existing blind."""
+        factor=LambdaMatching(self.functions.nf,self.functions.nc).factor(LambdaScheme.GradientFlow,LambdaScheme(scheme))
+        mean,sd=self._gf_marginal
+        return mean*factor,sd*factor
+
     def at_w0(self,scales: ContinuumReferenceScaleResult) -> W0LambdaResult:
         """Reuse this blind and the common beta ancestry at the derived w0 scale."""
         from .reference import W0LambdaResult
@@ -188,8 +207,8 @@ class LambdaResult:
             f'Nf={self.functions.nf}, Nc={self.functions.nc}; beta=-t du/dt; mu=1/sqrt(8t)',
             f'reference g²={self.reference_coupling:.12g}; transition={self.configuration.beta.transition}',
             f'blind ID={self.gradient_flow.blind_id}; same persistent factor in both schemes',
-            f'BLINDED sqrt(8t0)*Lambda_GF = {self.value().value}',
-            f'BLINDED sqrt(8t0)*Lambda_MSbar = {self.value(LambdaScheme.MSbar).value}',
+            f'BLINDED sqrt(8t0)*Lambda_GF = {gv.gvar_factory()(*self.marginal_stats())}',
+            f'BLINDED sqrt(8t0)*Lambda_MSbar = {gv.gvar_factory()(*self.marginal_stats(LambdaScheme.MSbar))}',
             f'relative propagated uncertainty = {100*self.fractional_error:.3g}%',
             # Regional integral VALUES and running ratios are never shown: their sum
             # plus the known prefactor is the unblinded normalization (AGENTS.md,
@@ -219,15 +238,14 @@ class LambdaResult:
         serialized. The beta-function input is saved separately with its own
         complete shared-region covariance.
         """
-        values={scheme.value:dict(mean=float(gv.mean(self.value(scheme).value)),
-                                 sd=float(gv.sdev(self.value(scheme).value))) for scheme in LambdaScheme}
+        values={scheme.value:dict(zip(('mean','sd'),self.marginal_stats(scheme))) for scheme in LambdaScheme}
         record=dict(schema='betafn._analysis_engine.blinded-lambda',version=1,blinded=True,
             normalization='sqrt(8t0)',scale_convention='mu=1/sqrt(8t); Lambda/mu(t0)=sqrt(8t0)*Lambda',
             blind_id=self.gradient_flow.blind_id,nf=self.functions.nf,nc=self.functions.nc,
             reference_coupling=self.reference_coupling,transition=self.configuration.beta.transition,
             values=values,fractional_error=self.fractional_error,
-            regions=[dict(name=r.name,lower=r.lower,upper=r.upper,integral_sd=float(gv.sdev(r.integral)))
-                     for r in self.regions],
+            regions=[dict(name=r.name,lower=r.lower,upper=r.upper,integral_sd=float(np.sqrt(self.regional_covariance[i,i])))
+                     for i,r in enumerate(self.regions)],
             regional_covariance=self.regional_covariance.tolist(),report=self.report())
         destination=Path(path)
         if destination.suffix!='.json':raise LambdaError('blinded result export must end in .json')

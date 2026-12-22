@@ -389,9 +389,15 @@ class FiniteVolumePoolingResult:
         return "\n".join(lines)
 
 
-def _sparse(value: gv.GVar) -> tuple[np.ndarray, np.ndarray]:
-    d = value.internaldata[1]
-    return np.asarray(d.indices(), dtype=np.intp), np.asarray(d.values(), dtype=float)
+def _ancestry(values) -> np.ndarray:
+    """Collect distinct primary indices without holding the input derivatives."""
+    seen = np.zeros(0, dtype=bool)
+    for value in values:
+        _, derivative, store = value.internaldata
+        if len(store) > len(seen):
+            seen.resize(len(store))
+        seen[derivative.indices()] = True
+    return np.flatnonzero(seen)
 
 
 def _primary_covariance(store, indices: np.ndarray) -> np.ndarray:
@@ -404,8 +410,8 @@ def _primary_covariance(store, indices: np.ndarray) -> np.ndarray:
 
 def _ensemble_primaries(processing) -> dict[EnsembleKey, np.ndarray]:
     """Primary indices owned by each processed ensemble (the error graph's definition)."""
-    return {e.key: np.unique(np.concatenate([_sparse(v)[0] for c in e.channels for v in (*c.coupling, *c.beta)
-                                             if isinstance(v, gv.GVar)]))
+    return {e.key: _ancestry(v for c in e.channels for channel in (c.coupling, c.beta)
+                             for v in channel if isinstance(v, gv.GVar))
             for e in processing.ensembles}
 
 
@@ -418,12 +424,26 @@ _TOLERANCE = 1e-6
 # Measured rank on nf4 ensembles: median 46 at 1e-6 (38 at 1e-5; 42 for the replaced randomized method).
 
 
-def _rank_needed(M: np.ndarray, norms: np.ndarray, floor: float, tolerance: float) -> int:
-    """Smallest k with every row's tail ||M[i, k:]|| <= max(tolerance*norms[i], floor)."""
-    tail = np.sqrt(np.cumsum((M**2)[:, ::-1], axis=1)[:, ::-1])
-    tail = np.c_[tail, np.zeros(len(M))]
-    ok = np.all(tail <= np.maximum(tolerance*norms, floor)[:, None], axis=0)
-    return int(np.argmax(ok))
+def _rank_needed(projected: np.ndarray, original: np.ndarray, floor: float, tolerance: float,
+                 pairs: np.ndarray | None = None) -> int:
+    """Smallest rank satisfying the residual norm bound on rows or differences."""
+    rank = 0
+    row_count = len(projected) if pairs is None else len(pairs)
+    for start in range(0, row_count, 256):
+        rows = slice(start, start + 256)
+        if pairs is None:
+            tail = np.square(projected[rows, ::-1])
+            norm = np.linalg.norm(original[rows], axis=1)
+        else:
+            first, second = pairs[rows].T
+            tail = projected[second, ::-1] - projected[first, ::-1]
+            np.square(tail, out=tail)
+            norm = np.linalg.norm(original[second] - original[first], axis=1)
+        np.cumsum(tail, axis=1, out=tail)
+        np.sqrt(tail, out=tail)
+        ok = np.all(tail[:, ::-1] <= np.maximum(tolerance*norm, floor)[:, None], axis=0)
+        rank = max(rank, int(np.argmax(ok)) if np.any(ok) else len(ok))
+    return rank
 
 
 def _factor(J: np.ndarray, C: np.ndarray, pairs: np.ndarray | None = None, tolerance: float = _TOLERANCE) -> np.ndarray:
@@ -444,17 +464,31 @@ def _factor(J: np.ndarray, C: np.ndarray, pairs: np.ndarray | None = None, toler
     A = J @ L
     if not A.size:
         return np.zeros((J.shape[0], 0))
-    U, sigma, _ = np.linalg.svd(A, full_matrices=False)
+    projected, sigma, _ = np.linalg.svd(A, full_matrices=False)
     if not len(sigma) or sigma[0] <= 0:
         return np.zeros((J.shape[0], 0))
-    US = U*sigma
+    projected *= sigma
     floor = 10*max(A.shape)*np.finfo(float).eps*float(sigma[0])
-    k = _rank_needed(US, np.linalg.norm(A, axis=1), floor, tolerance)
-    if pairs is not None and len(pairs):
-        pairs = np.asarray(pairs, int)
-        k = max(k, _rank_needed(US[pairs[:, 1]] - US[pairs[:, 0]],
-                                np.linalg.norm(A[pairs[:, 1]] - A[pairs[:, 0]], axis=1), floor, tolerance))
-    return US[:, :k]
+    rank = _rank_needed(projected, A, floor, tolerance)
+    if pairs is not None:
+        rank = max(rank, _rank_needed(projected, A, floor, tolerance, np.asarray(pairs, int)))
+    # Multiple ensembles are retained until the compact bare-coupling matrix is
+    # assembled. A slice alone would keep the entire SVD allocation alive.
+    return projected if rank == projected.shape[1] else projected[:, :rank].copy()
+
+
+def _ensemble_factor(values, store, used: np.ndarray, pairs: np.ndarray) -> np.ndarray:
+    """Gather one ensemble's Jacobian before moving on to the next ensemble."""
+    columns = np.full(len(store), -1, dtype=np.intp)
+    columns[used] = np.arange(len(used))
+    J = np.zeros((len(values), len(used)))
+    for row, value in enumerate(values):
+        derivative = value.internaldata[1]
+        positions = columns[derivative.indices()]
+        take = positions >= 0
+        if np.any(take):
+            J[row, positions[take]] = np.asarray(derivative.values())[take]
+    return _factor(J, _primary_covariance(store, used), pairs)
 
 
 @dataclass
@@ -500,8 +534,7 @@ def _prepare_volume_points(points,processing):
         sizes = [len(points[key][2][time]) for key, time in rows]
         values = [v for key, time in rows for v in points[key][2][time]]
         store = values[0].cov
-        sparse = [_sparse(v) for v in values]
-        ancestry = np.unique(np.concatenate([i for i, _ in sparse]))
+        ancestry = _ancestry(values)
         mine = [(k, idx) for k, idx in owned.items() if k.identity[0] == bare]
         claimed = np.concatenate([idx for _, idx in mine]) if mine else np.zeros(0, np.intp)
         if len(np.setdiff1d(ancestry, claimed)):
@@ -516,11 +549,7 @@ def _prepare_volume_points(points,processing):
             used = np.intersect1d(idx, ancestry)
             if not len(used):
                 continue
-            J = np.zeros((len(values), len(used)))
-            for r, (i, d) in enumerate(sparse):
-                take = np.isin(i, used)
-                J[r, np.searchsorted(used, i[take])] = d[take]
-            F = _factor(J, _primary_covariance(store, used), pairs)
+            F = _ensemble_factor(values, store, used, pairs)
             if F.shape[1]:
                 fresh = gv.gvar(np.zeros(F.shape[1]), np.ones(F.shape[1]))
                 factors.append(F); primaries.extend(fresh)

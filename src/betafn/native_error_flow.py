@@ -1,5 +1,6 @@
 """Exact source attribution from native preparation to the final error-flow diagram."""
 from pathlib import Path
+from dataclasses import replace
 from types import SimpleNamespace
 from collections.abc import Mapping
 import numpy as np
@@ -52,6 +53,22 @@ def continuum_source_partition(result,functions,bf,output_root):
     from ._analysis_engine.strong_coupling.graph import ContinuumSourcePartition
     partition=ContinuumSourcePartition.from_joint(
         result,functions,processing=native_processing_sources(bf))
+    from .base.catalog import EnsembleKey
+    groups=[]
+    for group in partition.groups:
+        if group.kind=='ensemble':
+            a=dict(group.attributes)
+            key=EnsembleKey(a['bare coupling'],a['volume'],a['mass'])
+            diagnostics=getattr(bf,'covariance_estimator_diagnostics',{}).get(key,{})
+            group=replace(group,attributes=(*group.attributes,
+                ('history status',str(diagnostics.get('history_status','not-assessed'))),
+                ('autocorrelation status',str(diagnostics.get('autocorrelation_status','not-assessed'))),
+                # Effective dof of the ensemble covariance estimate (fixed-b); 'inf' if not folded.
+                # With cross-ensemble pooling the pooled posterior dof/multiplier replace the own ones.
+                ('covariance dof',str(diagnostics.get('pooled_covariance_dof') or diagnostics.get('covariance_dof') or 'inf')),
+                ('covariance kappa',str(diagnostics.get('pooled_variance_multiplier') or diagnostics.get('covariance_kappa',1.0)))))
+        groups.append(group)
+    partition=replace(partition,groups=tuple(groups))
     partition.check(functions)
     root=Path(output_root);root.mkdir(parents=True,exist_ok=True)
     partition.save(root/'continuum_source_partition.npz')

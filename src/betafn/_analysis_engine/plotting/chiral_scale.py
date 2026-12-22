@@ -3,7 +3,7 @@
 ChiralScaleMatching: one candidate's fitted model, piece by piece. Upper panel:
   the physical lattice couplings and their fitted curves at each spacing, the
   continuum physical curve, and the massless curve u_0(t) = chi(log t0 - log t)
-  that fixes t0. Middle: the pieces separating them, NLO and one-heavy NNLO mass
+  that fixes t0. Middle: the pieces separating them, NLO and NNLO mass
   matching, the power terms, and the cutoff terms at each spacing. Lower:
   data minus fit in u, with the marginal data error and, shaded, the SD of the
   propagated fit source (data plus the beta curve and mass inputs). The source
@@ -47,7 +47,7 @@ if TYPE_CHECKING:
 _CENTRAL = '#222222'
 _SCENARIO_COLORS = ('#4477AA', '#CC6677', '#228833', '#AA3377', '#66CCEE')
 _PIECES = (('mass_nlo', 'Mass, NLO', '#4477AA', '-'),
-           ('mass_nnlo', 'Mass, NNLO (one heavy)', '#66CCEE', '-'),
+           ('mass_nnlo', 'Mass, NNLO', '#66CCEE', '-'),
            ('power_delta_u', 'Power terms', '#CC6677', '-'))
 
 
@@ -61,6 +61,12 @@ def _scenarios(result: ChiralScaleAnalysisResult) -> tuple[tuple[float, ChiralSc
     """(xi, average) for every scale, sorted by xi."""
     central = (result.central.members[0].plan.xi, result.central)
     return tuple(sorted((central, *result.scale_variations), key=lambda item: item[0]))
+
+
+def _t0_sd(result):
+    """Reuse immutable, full-covariance fit/export moments, if available."""
+    moments=getattr(result,'_display_moments',None)
+    return float(moments[1]) if moments is not None else float(standard_deviations([[result.t0_fm2]])[0][0])
 
 
 def _scenario_colors(result: ChiralScaleAnalysisResult) -> dict[float, str]:
@@ -280,8 +286,8 @@ class ChiralScaleCandidates(Plot):
                 labels = [f'Fit {i+1}' if len(members) <= 12 else str(i+1) for i in order]
             x = _group_axis(bottom, members, style, labels)
             offsets = np.linspace(-.22, .22, len(scenarios)) if len(scenarios) > 1 else np.zeros(1)
-            sdevs = standard_deviations([[m.t0_fm2 for m in average.members] + [average.t0_fm2]
-                                         for _, average in scenarios])
+            sdevs = [[_t0_sd(m) for m in average.members]+[_t0_sd(average)]
+                     for _,average in scenarios]
             for offset, (xi, average), sd_row in zip(offsets, scenarios, sdevs):
                 table = {_plan_key(m.plan, xi0): (float(gv.mean(m.t0_fm2)), sd)
                          for m, sd in zip(average.members, sd_row)}
@@ -450,7 +456,7 @@ class ChiralScaleScenarios(Plot):
             fig = plt.figure(FigureClass=PlotFigure, figsize=(style.panel_size[0]*panels*.8, style.panel_size[1]),
                              layout='constrained')
             axes = fig.subplots(1, panels, squeeze=False)[0]
-            sdevs = standard_deviations([[average.t0_fm2 for _, average in scenarios]])[0]
+            sdevs = [_t0_sd(average) for _,average in scenarios]
             for (xi, average), sd in zip(scenarios, sdevs):
                 t0 = average.t0_fm2
                 axes[0].errorbar([xi], [gv.mean(t0)], [sd], fmt='o', color=colors[xi],

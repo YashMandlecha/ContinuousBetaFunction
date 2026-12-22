@@ -12,6 +12,26 @@ from ..theory import PerturbativeBetaFunction
 from ._selection import _Series
 
 
+# Line styles for loop orders; 4 is the four-loop GF curve (theory/four_loop_gf.py).
+LOOP_LINESTYLES = {1: ':', 2: '--', 3: '-', 4: (0, (5, 1.5, 1, 1.5, 1, 1.5))}
+ALTERNATE_LOOP_LINESTYLES = {1: ':', 2: '--', 3: '-.', 4: (0, (5, 1.5, 1, 1.5, 1, 1.5))}
+
+
+def loop_linestyle(loop: int, alternate: bool = False):
+    return (ALTERNATE_LOOP_LINESTYLES if alternate else LOOP_LINESTYLES)[loop]
+
+
+def loop_label(loop: int, prefix: str = '') -> str:
+    """Legend text; the four-loop GF coefficient is preliminary (theory/four_loop_gf.py)."""
+    return f'{prefix}{loop}-loop' + (' (prelim.)' if loop == 4 else '')
+
+
+def known_loops(theory, loops: tuple[int, ...]) -> tuple[int, ...]:
+    """The requested orders this theory knows; the four-loop GF term exists for SU(3) at tabulated nf."""
+    maximum = getattr(theory, 'max_loops', 3)
+    return tuple(loop for loop in loops if loop <= maximum)
+
+
 @dataclass(frozen=True)
 class _ReferenceCurve:
     loops: int
@@ -42,7 +62,7 @@ def beta_curves(
         raise PlottingError("specify a positive perturbative_range for these data")
     g2 = np.linspace(*bounds, 300)
     evaluate = theory.over_g4 if normalized else theory
-    return tuple(_ReferenceCurve(order, tuple(g2), tuple(evaluate(g2, loops=order))) for order in loops)
+    return tuple(_ReferenceCurve(order, tuple(g2), tuple(evaluate(g2, loops=order))) for order in known_loops(theory, loops))
 
 
 def flow_curves(
@@ -63,7 +83,7 @@ def flow_curves(
         0., max(reference[1], max(float(np.max(gv.mean(item.y))) for item in series)),
     )
     curves: list[_ReferenceCurve] = []
-    for order in loops:
+    for order in known_loops(theory, loops):
         trajectory = theory.integrate(times, reference=reference, coupling_range=bounds, loops=order)
         if not trajectory.flow_times:
             raise PlottingError(f"{order}-loop reference does not reach the selected times inside perturbative_range")

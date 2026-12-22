@@ -11,6 +11,7 @@ import json
 import textwrap
 
 import gvar as gv
+from .numeric_uncertainty import marginal_sd
 import numpy as np
 import pandas as pd
 import matplotlib as mpl
@@ -21,6 +22,8 @@ from matplotlib.legend import Legend
 from matplotlib.lines import Line2D
 
 from . import nf4_notebook_plots as standard
+from .plot_moments import joint_moments, continuum_moments, integrand_moments, workspace
+from . import plot_layers
 
 COLORS = standard.OP_COLORS
 LABELS = standard.OP_LABELS
@@ -123,10 +126,10 @@ class SlidePlots:
         if fig.get_layout_engine() is None:
             fig.tight_layout(pad=1.3)
         fig.text(.5, .52, 'Preliminary', rotation=25, ha='center', va='center',
-                 fontsize=40, color='.5', alpha=.132)
+                 fontsize=44, color='.45', alpha=.15)
         if blinded:
             fig.text(.5, .40, 'BLINDED', rotation=25, ha='center', va='center',
-                     fontsize=32, color='.5', alpha=.16)
+                     fontsize=35, color='.45', alpha=.18)
         target = self.root/name
         target.parent.mkdir(parents=True, exist_ok=True)
         fig.savefig(str(target)+'.pdf', bbox_inches='tight')
@@ -180,15 +183,42 @@ def pipeline(slides):
         slides.save(fig,'analysis_pipeline',note='Analysis stages; shared Lambda–scale covariance retained')
 
 
-def statistics(slides, rows, *, processing_window=None):
+def _statistics_frame(rows):
     data = pd.DataFrame(rows).copy()
     if data.empty:
-        raise RuntimeError('Run the processing/diagnostic export cell first.')
+        return data
     data['beta_b'] = data.coupling.str.replace('p','.',regex=False).astype(float)
     data['L'] = data.volume.str.extract(r'l(\d+)')[0].astype(int)
     data['N_eff_min'] = data.n_configurations/(2*data.tau_int_max)
     data['N_eff_median'] = data.n_configurations/(2*data.tau_int_median)
-    data.to_csv(slides.root/'statistics_source.csv',index=False)
+    return data
+
+
+def statistics(slides, rows, *, processing_window=None, unused_rows=None):
+    """Ensemble statistics figures.
+
+    ``unused_rows`` (optional): diagnostics of ensembles on disk that the analysis
+    does not use. They are drawn with the same colour per L/a as hollow markers,
+    and the outputs get an ``_all_volumes`` suffix; without it the figures and
+    files are exactly the previous ones.
+    """
+    data = _statistics_frame(rows)
+    if data.empty:
+        raise RuntimeError('Run the processing/diagnostic export cell first.')
+    unused = _statistics_frame(unused_rows or [])
+    show_unused = not unused.empty
+    suffix = '_all_volumes' if show_unused else ''
+    def _stack(frames):
+        import warnings
+        with warnings.catch_warnings():  # all-NA diagnostic columns in one frame are expected
+            warnings.simplefilter('ignore', FutureWarning)
+            return pd.concat(frames, ignore_index=True)
+    if show_unused:
+        _stack([data.assign(used_in_analysis=True), unused.assign(used_in_analysis=False)]
+               ).to_csv(slides.root/f'statistics_source{suffix}.csv',index=False)
+    else:
+        data.to_csv(slides.root/'statistics_source.csv',index=False)
+    every = _stack([data, unused]) if show_unused else data
     coverage = (f' Each autocorrelation summary covers all available measured times within '
                 rf'$t/a^2\in[{processing_window[0]:g},{processing_window[1]:g}]$.'
                 if processing_window is not None else ' Autocorrelations summarize all processed observables and flow times.')
@@ -196,12 +226,14 @@ def statistics(slides, rows, *, processing_window=None):
                                          'ytick.labelsize': 13, 'legend.fontsize': 12}):
         fig, (top, bottom)=plt.subplots(2,1,figsize=(8,9),sharex=True,layout='constrained')
         colors = plt.get_cmap('tab10').colors
-        volumes = sorted(data.L.unique())
-        volume_colors = {L: colors[i % len(colors)] for i,L in enumerate(volumes)}
-        legend_handles = [Line2D([],[],color=volume_colors[L],marker='o',label=rf'$L/a={L}$')
+        volumes = sorted(every.L.unique())
+        # Used volumes keep the colours of the plain figure; unused-only volumes take the next ones.
+        colour_order = sorted(data.L.unique()) + sorted(set(volumes) - set(data.L.unique()))
+        volume_colors = {L: colors[i % len(colors)] for i,L in enumerate(colour_order)}
+        legend_handles = [Line2D([],[],color=volume_colors[L],marker='o',ls='none',label=rf'$L/a={L}$')
                           for L in volumes]
-        strong = data[data.beta_b < 8]
-        coupling_values = sorted(data.beta_b.unique())
+        strong = every[every.beta_b < 8]
+        coupling_values = sorted(every.beta_b.unique())
         strong_couplings = [value for value in coupling_values if value < 8]
         weak_couplings = [value for value in coupling_values if value >= 8]
         # Allocate 40% of the shared categorical axis to the finite-mass ensembles.
@@ -215,17 +247,23 @@ def statistics(slides, rows, *, processing_window=None):
         offsets = dict(zip(masses,np.linspace(-.25*strong_step,.25*strong_step,len(masses))
                            if len(masses)>1 else [0.]))
         mass_markers = dict(zip(masses,('o','s','^','D','v','P')))
-        for region, finite_mass in ((strong,True),(data[data.beta_b >= 8],False)):
-            for (L,mass), block in region.groupby(['L','mass'],sort=True):
-                block = block.sort_values('beta_b')
-                x = block.beta_b.map(position).to_numpy(float)
-                if finite_mass:
-                    x += offsets[mass]
-                marker = mass_markers[mass] if finite_mass else 'D'
-                top.plot(x,block.n_configurations,marker=marker,color=volume_colors[L],
-                         lw=1.4,ms=5)
-                bottom.scatter(x,block.N_eff_min,marker=marker,color=volume_colors[L],s=35,zorder=3)
-        top.set(ylabel='Saved configurations',ylim=(0,1.20*data.n_configurations.max()))
+        for frame, hollow in ((data, False), (unused, True)):
+            if frame.empty:
+                continue
+            for region, finite_mass in ((frame[frame.beta_b < 8],True),(frame[frame.beta_b >= 8],False)):
+                for (L,mass), block in region.groupby(['L','mass'],sort=True):
+                    block = block.sort_values('beta_b')
+                    x = block.beta_b.map(position).to_numpy(float)
+                    if finite_mass:
+                        x += offsets[mass]
+                    marker = mass_markers[mass] if finite_mass else 'D'
+                    color = volume_colors[L]
+                    top.plot(x,block.n_configurations,marker=marker,color=color,
+                             ls='none',ms=5,**({'markerfacecolor':'none','markeredgewidth':1.2} if hollow else {}))
+                    bottom.scatter(x,block.N_eff_min,marker=marker,s=35,zorder=3,
+                                   **({'facecolors':'none','edgecolors':color,'linewidths':1.2}
+                                      if hollow else {'color':color}))
+        top.set(ylabel='Saved configurations',ylim=(0,1.20*every.n_configurations.max()))
         bottom.set(ylabel=r'Estimated minimum $N_{\rm eff}$',yscale='log',
                    xlabel=r'Bare coupling ($\beta_b$)')
         bottom.set_xticks([position[value] for value in coupling_values],[f'{value:g}' for value in coupling_values],
@@ -240,29 +278,48 @@ def statistics(slides, rows, *, processing_window=None):
             ax.grid(True,axis='x',which='major',color='#b9c5ce',alpha=.30,linewidth=.65)
             ax.grid(True,axis='x',which='minor',color='#b9c5ce',alpha=.18,linewidth=.5,linestyle=':')
             ax.tick_params(axis='x',which='minor',length=0,labelbottom=False)
-            if not strong.empty and (data.beta_b>=8).any():
+            if not strong.empty and (every.beta_b>=8).any():
                 ax.axvline(strong_fraction,ymax=.80 if ax is top else 1.,color='.5',lw=1,ls='--')
         mass_handles = [Line2D([],[],ls='none',marker=mass_markers[mass],color='.25',
                               label=rf'$am_f={float(mass.replace("p",".")):g}$') for mass in masses]
-        if (data.beta_b>=8).any():
+        if (every.beta_b>=8).any():
             mass_handles.append(Line2D([],[],ls='none',marker='D',color='.25',label=r'$am_f=0$'))
         top.legend(handles=mass_handles,loc='upper left',ncol=2,frameon=False,fontsize=12)
-        fig.legend(handles=legend_handles,loc='outside upper center',ncol=min(3,len(legend_handles)),
-                   frameon=False,fontsize=12)
-        slides.save(fig,'ensemble_statistics',default_grid=False,
-                    note=f'{len(data)} ensemble entries. Each point represents one coupling, volume and mass. '
-                    f'Each effective count refers to an individual ensemble entry.{coverage}')
+        if show_unused:
+            legend_handles += [Line2D([],[],ls='none',marker='o',color='.25',label='used in the analysis'),
+                               Line2D([],[],ls='none',marker='o',color='.25',markerfacecolor='none',
+                                      markeredgewidth=1.2,label='not used')]
+        fig.legend(handles=legend_handles,loc='outside upper center',
+                   ncol=min(4 if show_unused else 3,len(legend_handles)),frameon=False,fontsize=12)
+        used_note = (f' Filled: {len(data)} ensembles used in the analysis; hollow: {len(unused)} ensembles '
+                     'on disk at volumes the analysis does not use, processed with the same estimator.'
+                     if show_unused else '')
+        slides.save(fig,f'ensemble_statistics{suffix}',default_grid=False,
+                    note=f'{len(every)} ensemble entries. Each point represents one coupling, volume and mass. '
+                    f'Each effective count refers to an individual ensemble entry.{used_note}{coverage}')
         fig,axes=plt.subplots(1,2,figsize=(14,6.4))
         axes[0].hist(data.tau_int_median,bins='auto',alpha=.7,label='Median over observables',color='#003366')
         axes[0].hist(data.tau_int_max,bins='auto',histtype='step',lw=2,label='Maximum over observables',color='#b22222')
+        if show_unused:
+            axes[0].hist(unused.tau_int_max,bins='auto',histtype='step',lw=1.8,ls='--',color='#7f7f7f',
+                         label='Maximum, unused volumes')
         axes[0].set(xlabel=r'$\tau_{\rm int}$ (configuration intervals)',ylabel='Processed ensembles')
         axes[0].legend(frameon=False)
-        for color,(L,block) in zip(plt.get_cmap('tab10').colors,data.groupby('L',sort=True)):
-            axes[1].scatter(block.n_configurations,block.bandwidth,color=color,s=40,label=rf'$L/a={L}$')
+        for L in volumes:
+            color = volume_colors[L]
+            block = data[data.L == L]
+            if not block.empty:
+                axes[1].scatter(block.n_configurations,block.bandwidth,color=color,s=40,label=rf'$L/a={L}$')
+            spare = unused[unused.L == L] if show_unused else unused
+            if show_unused and not spare.empty:
+                axes[1].scatter(spare.n_configurations,spare.bandwidth,facecolors='none',edgecolors=color,
+                                linewidths=1.2,s=40,label=None if not block.empty else rf'$L/a={L}$ (not used)')
         axes[1].set(xlabel='Saved configurations',ylabel='Selected lag bandwidth')
         axes[1].legend(ncol=2,loc='upper left',frameon=True,facecolor='white',framealpha=.95)
-        slides.save(fig,'autocorrelation_and_bandwidth',
-                    note='The histogram counts one ensemble per simulated coupling, volume, and mass.'+coverage)
+        slides.save(fig,f'autocorrelation_and_bandwidth{suffix}',
+                    note='The histogram counts one ensemble per simulated coupling, volume, and mass.'
+                    + (' Filled histogram and markers: ensembles used in the analysis; dashed histogram and hollow '
+                       'markers: unused volumes.' if show_unused else '')+coverage)
 
 
 def _nearest(mapping, target):
@@ -273,12 +330,15 @@ def _nearest(mapping, target):
 
 def chiral_examples(slides,bf,*,flow,operators,couplings,volumes,times):
     volume_colors = plt.get_cmap('tab10').colors
-    with slides.style(), mpl.rc_context({'axes.labelsize': 16, 'xtick.labelsize': 13,
+    with slides.style(), mpl.rc_context({'axes.labelsize': 20, 'xtick.labelsize': 13,
                                          'ytick.labelsize': 13}):
         for quantity in ('g2','beta'):
-            fig,axes=plt.subplots(len(times),len(couplings),figsize=(4.5*len(couplings),4.2*len(times)),squeeze=False)
+            fig,axes=plt.subplots(len(times),len(couplings),figsize=(4.5*len(couplings),4.2*len(times)),
+                                  squeeze=False,layout='constrained')
+            handles={}
             for ax,(time,coupling) in zip(axes.flat,((t,c) for t in times for c in couplings)):
                 for j,volume in enumerate(volumes):
+                    probabilities=[]
                     for op in operators:
                         fits=bf.ch_fits.get(coupling,{}).get(volume,{}).get(quantity,{}).get(flow,{}).get(op,{})
                         if not fits: continue
@@ -290,14 +350,24 @@ def chiral_examples(slides,bf,*,flow,operators,couplings,volumes,times):
                         curve=np.asarray([bf.chiral.model.evaluate(xx,fits[key]) for xx in grid],object)
                         color=volume_colors[j%len(volume_colors)]
                         volume_label=rf'$L/a={int(volume.split("l")[1])}$'
-                        label=volume_label if len(operators)==1 else f'{LABELS[op]}, {volume_label}'
-                        ax.errorbar(x,gv.mean(y),yerr=gv.sdev(y),fmt=('o','s','^')[j%3],ms=4,color=color,
-                            label=label+rf', $p={100*qof["p-value"]:.1f}\%$')
+                        ax.errorbar(x,gv.mean(y),yerr=marginal_sd(y),fmt=('o','s','^')[j%3],ms=4,color=color,
+                                    capsize=2)
                         ax.plot(grid,gv.mean(curve),ls=('-','--',':')[j%3],color=color,lw=1.5)
-                        ax.fill_between(grid,gv.mean(curve)-gv.sdev(curve),gv.mean(curve)+gv.sdev(curve),alpha=.08,color=color)
-                ax.text(.02,.98,rf'$\beta_b={float(coupling.replace("p",".")):g}$; $t/a^2\simeq{time:g}$',transform=ax.transAxes,va='top',fontsize=14)
+                        ax.fill_between(grid,gv.mean(curve)-marginal_sd(curve),gv.mean(curve)+marginal_sd(curve),alpha=.08,color=color)
+                        ax.errorbar(0.,gv.mean(curve[0]),yerr=marginal_sd(curve[0]),fmt='*',ms=9,
+                                    color=color,capsize=2,zorder=4)
+                        handles[volume]=Line2D([],[],color=color,marker=('o','s','^')[j%3],
+                                              ls=('-','--',':')[j%3],label=volume_label)
+                        probabilities.append(rf'{op}[{100*qof["p-value"]:.0f}%]')
+                    if probabilities:
+                        ax.text(.03,.04+.06*(len(volumes)-1-j),', '.join(probabilities),
+                                transform=ax.transAxes,fontsize=10.5,color=volume_colors[j%len(volume_colors)])
+                ax.text(.02,.98,rf'$\beta_b={float(coupling.replace("p",".")):g}$; $t/a^2\simeq{time:g}$',transform=ax.transAxes,va='top',fontsize=18)
                 ax.set(xlabel=r'$am_f$',ylabel=r'$g^2_{\rm GF}$' if quantity=='g2' else r'$\beta_{\rm GF}$')
-                ax.legend(frameon=False,fontsize=11,loc='best')
+            legend_handles=[handles[v] for v in volumes if v in handles]
+            legend_handles.append(Line2D([],[],marker='*',ms=10,color='.25',ls='none',label='Chiral limit'))
+            fig.legend(handles=legend_handles,loc='outside upper center',ncol=len(legend_handles),
+                       frameon=False,fontsize=16)
             slides.save(fig,f'chiral_examples_{quantity}',
                 note='Stored linear mass fits for '+', '.join(LABELS[op] for op in operators)+'. Colors identify volumes.')
 
@@ -342,8 +412,8 @@ def infinite_volume(slides, bf, *, flow, operators, couplings, time):
                 bfit = np.asarray([model.evaluate(xx, beta_fits[key]) for xx in grid], object)
                 color = COLORS[op]
                 for ax, values, prediction in zip(axes, (gy, by, by/gy**2), (gf, bfit, bfit/gf**2)):
-                    mean, sd = gv.mean(prediction), gv.sdev(prediction)
-                    ax.errorbar(x, gv.mean(values), xerr=gv.sdev(gd.x), yerr=gv.sdev(values),
+                    mean, sd = gv.mean(prediction), marginal_sd(prediction)
+                    ax.errorbar(x, gv.mean(values), xerr=marginal_sd(gd.x), yerr=marginal_sd(values),
                                 fmt='o', capsize=2.5, color=color, ms=4.5, zorder=3)
                     ax.plot(grid, mean, color=color, lw=1.45)
                     ax.fill_between(grid, mean-sd, mean+sd, color=color, alpha=.15, linewidth=0)
@@ -433,16 +503,18 @@ def massless_data(slides,bf,*,flow,operators=('p',),window,color_by_coupling=Tru
                 color=palette[i%len(palette)] if color_by_coupling else COLORS[op]
                 label=rf'$\beta_b={float(coupling.replace("p",".")):g}$' if color_by_coupling else (LABELS[op] if first else None)
                 for ax, values in zip(axes, (y, y/x**2)):
-                    ax.errorbar(gv.mean(x),gv.mean(values),xerr=gv.sdev(x),yerr=gv.sdev(values),
+                    ax.errorbar(gv.mean(x),gv.mean(values),xerr=marginal_sd(x),yerr=marginal_sd(values),
                                fmt='o',color=color,ms=3.5,alpha=.85,label=label)
                 first=False
         _save_beta_stack(slides, fig, axes, bf, 'massless_iv_beta_and_ratio', xlim=xlim, ylims=ylims,
-                         legend_columns=5 if color_by_coupling else 3, legend_size=13,
+                         # Export at 17 pt, two points above the previous 15 pt.
+                         legend_columns=5 if color_by_coupling else 3, legend_size=17/SLIDE_LABEL_SCALE,
                          window=window, note='Massless infinite-volume data. Colors label bare couplings.'
                          if color_by_coupling else 'Massless infinite-volume data.')
 
 
 def continuum_beta_stack(slides, result, bf, *, xlim, ylims, uv_functions=None):
+    state=workspace(uv_functions)
     with slides.style():
         fig,axes=plt.subplots(2,1,figsize=(8,9),sharex=True,layout='constrained')
         for ax, ratio in zip(axes, (False, True)):
@@ -460,10 +532,8 @@ def continuum_beta_stack(slides, result, bf, *, xlim, ylims, uv_functions=None):
                         (np.linspace(0., lo, 160), '--', None),
                         (np.linspace(lo, hi, 250), '-', LABELS.get(op, op))):
                     # over_g4 has the finite analytic limit at g²=0.
-                    values = curve.over_g4(grid)
-                    if not ratio:
-                        values = values*grid**2
-                    mean, sd = gv.mean(values), gv.sdev(values)
+                    mean,sd=continuum_moments(uv_functions,curve,grid,state=state)
+                    if not ratio:mean,sd=mean*grid**2,sd*grid**2
                     color = COLORS.get(op, '0.25')
                     ax.plot(grid, mean, color=color, ls=style, lw=1.6, label=label)
                     ax.fill_between(grid, mean-sd, mean+sd, color=color, alpha=.16)
@@ -496,13 +566,17 @@ def flow_correlation(slides,bf,*,flow,operators,coupling,window,max_times=16):
         slides.save(fig,'flow_time_correlation',window=window,note=f'Infinite-volume beta inputs, bare coupling {coupling.replace("p",".")}; displayed subset of times only')
 
 
-def _physical_continuation(result, member, *, points=240):
+def _physical_continuation(result, member, *, points=240, numeric=True):
     """Continue the *fitted* SFTX model, with no new fit or spline extrapolation.
 
     The physical threshold and its ratio are propagated by implicit
     differentiation, using the same parameter, beta-integral, anchor, and mass
     sources as chiral_scale._joint. Their shared covariance is retained.
     """
+    from .physical_plot_moments import cached_display,retain_display
+    if numeric:
+        cached=cached_display(result,member,points)
+        if cached is not None:return cached
     from scipy.optimize import brentq
     from ._analysis_engine.chiral_scale.api import MasslessBeta
     from ._analysis_engine.chiral_scale._numerics import finite_integral
@@ -514,6 +588,11 @@ def _physical_continuation(result, member, *, points=240):
     parameters=np.asarray(member.parameters,dtype=object)
     center=np.asarray(gv.mean(parameters),dtype=float)
     logt0=float(center[0]);tchi=member.t0_fm2;tchi_mean=float(gv.mean(tchi))
+    from ._analysis_engine.lambda_parameter.beta import ContinuumBetaFunctions
+    backend=None
+    if numeric and isinstance(result.continuum,ContinuumBetaFunctions):
+        from .physical_plot_moments import PhysicalPlotMoments
+        backend=PhysicalPlotMoments(result,member)
 
     def parts(times,logt=logt0,**kwargs):
         return tr.parts(logt,np.atleast_1d(times),plan.power_family,plan.wilson_order,**kwargs)
@@ -522,7 +601,7 @@ def _physical_continuation(result, member, *, points=240):
         chi,mass,power=parts(times,logt,**kwargs)
         return chi+mass['delta']+power@center[1:1+power.shape[1]]
 
-    anchor = finite_integral(beta.evaluate, tr.anchor, order=96)
+    anchor = None if backend is not None else finite_integral(beta.evaluate, tr.anchor, order=96)
 
     def integral_shift(coupling):
         integrals = np.array([finite_integral(beta.evaluate, float(u), order=96) for u in coupling])
@@ -544,6 +623,11 @@ def _physical_continuation(result, member, *, points=240):
 
     def physical_prediction(times):
         chi, mass, power, log_response, anchor_response, mass_responses = physical_response(times)
+        if backend is not None:
+            mean=chi+mass['delta']+power@center[1:1+power.shape[1]]
+            response=backend.physical_response(chi,power,log_response,anchor_response,
+                mass_responses,tr.anchor,U0)
+            return mean,response
         amplitudes = parameters[1:1+power.shape[1]]
         prediction = chi + mass['delta'] + power@amplitudes
         prediction += log_response*(parameters[0]-logt0) - tr.curve(chi)*integral_shift(chi)
@@ -569,13 +653,17 @@ def _physical_continuation(result, member, *, points=240):
         raise ValueError('The fitted physical-mass curve has no unique supported t0 crossing. '
                          'No scale ratio was inferred from an extrapolated plotting spline.')
     tphys_mean=brentq(lambda t:float(continuum(t)[0])-U0,*brackets[0],xtol=1e-13)
-    crossing_prediction = physical_prediction(tphys_mean)[0]
+    crossing=physical_prediction(tphys_mean)
     h=tphys_mean*1e-4
     slope=float((continuum(tphys_mean+h)[0]-continuum(tphys_mean-h)[0])/(2*h))
     if slope<=0 or not np.isfinite(slope):
         raise ValueError('The physical t0 crossing must have a finite positive flow-time slope.')
-    tphys=tphys_mean-(crossing_prediction-gv.mean(crossing_prediction))/slope
-    ratio=gv.sqrt(tphys/tchi)
+    if backend is None:
+        crossing_prediction=crossing[0]
+        tphys=tphys_mean-(crossing_prediction-gv.mean(crossing_prediction))/slope
+        ratio=gv.sqrt(tphys/tchi)
+    else:
+        tphys,tchi,ratio=backend.scales(tphys_mean,tchi_mean,-crossing[1][0]/slope)
     # The matching interval is a selection of data. The continuum curves can
     # go to earlier times, down to their beta and coefficient table limits.
     log_uv = max(logt0-float(tr.I(tr.domain[0]))+1e-7, np.log(np.finfo(float).tiny))
@@ -605,14 +693,25 @@ def _physical_continuation(result, member, *, points=240):
     grid=display_grid(physical_start,max(float(plan.high_fm2),tphys_mean),
                       float(plan.high_fm2),tphys_mean)
     physical=physical_prediction(grid)
+    physical_sd=None
+    if backend is not None:
+        physical_sd=backend.state.sd(physical[1]);physical=physical[0]
     massless_grid=display_grid(massless_start,tchi_mean)
     massless=tr.invI(logt0-np.log(massless_grid))
     if not np.isfinite(massless).all() or not np.isclose(massless[-1],U0,rtol=1e-8):
         raise ValueError('Massless continuation did not reach the exact t0 threshold inside its beta domain.')
-    massless_prediction = massless + tr.curve(massless)*(parameters[0]-logt0-integral_shift(massless))
-    return dict(times=grid,physical=physical,massless_times=massless_grid,
+    massless_sd=None
+    if backend is None:
+        massless_prediction = massless + tr.curve(massless)*(parameters[0]-logt0-integral_shift(massless))
+    else:
+        response=tr.curve(massless)[:,None]*(backend.unit(backend.offset)[None,:]
+            -backend.integral_response(massless,U0))
+        massless_sd=backend.state.sd(response);massless_prediction=massless
+    data=dict(times=grid,physical=physical,massless_times=massless_grid,
         massless=massless,massless_prediction=massless_prediction,t0_physical=tphys,t0_chiral=tchi,ratio=ratio,
-        continuum=continuum,trajectory=tr)
+        continuum=continuum,trajectory=tr,physical_sd=physical_sd,massless_sd=massless_sd,
+        numeric_display_only=backend is not None)
+    return retain_display(result,member,points,data) if backend is not None else data
 
 
 def physical_matching(slides,result,candidate=None):
@@ -633,7 +732,7 @@ def physical_matching(slides,result,candidate=None):
           f'sqrt(t0 physical/t0 chiral)={ratio}; correlated local propagation.')
     scale_record=dict(candidate=index,t0_physical_mean=float(gv.mean(tphys)),
         t0_chiral_mean=float(gv.mean(tchi)),ratio_mean=float(gv.mean(ratio)),
-        ratio_sdev=float(gv.sdev(ratio)),covariance_t0=gv.evalcov([tphys,tchi]).tolist(),
+        ratio_sdev=float(marginal_sd(ratio)),covariance_t0=gv.evalcov([tphys,tchi]).tolist(),
         ratio_definition='sqrt(t0_physical/t0_chiral)',threshold=float(U0),
         physical_curve_start_fm2=float(continuation['times'][0]),
         chiral_curve_start_fm2=float(continuation['massless_times'][0]),
@@ -655,9 +754,13 @@ def physical_matching(slides,result,candidate=None):
         grid = continuation['times']
         physical = continuation['physical']
         massless = continuation['massless_prediction']
-        for x, values, color in ((grid, physical, fit_colors[0]),
-                                 (continuation['massless_times'], massless, fit_colors[1])):
-            mean, error = gv.mean(values), gv.sdev(values)
+        physical_sd=continuation['physical_sd']
+        if physical_sd is None:physical_sd=marginal_sd(physical)
+        massless_sd=continuation['massless_sd']
+        if massless_sd is None:massless_sd=marginal_sd(massless)
+        for x, values, color, error in ((grid, physical, fit_colors[0],physical_sd),
+                                 (continuation['massless_times'], massless, fit_colors[1],massless_sd)):
+            mean = gv.mean(values)
             ax.fill_between(x,mean-error,mean+error,color=color,alpha=.23,linewidth=0)
         # Share endpoints between line styles for a continuous curve even
         # when a lattice matching time falls between two display samples.
@@ -672,33 +775,37 @@ def physical_matching(slides,result,candidate=None):
         chi_line, = ax.plot(continuation['massless_times'],gv.mean(massless),color=fit_colors[1],
                             label=r'$N_f=4$, chiral limit')
         ax.plot(0,0,'o',color='.35',ms=4,clip_on=False,zorder=4)
-        curves = ax.legend(handles=[phys_line,chi_line],frameon=False,loc='upper left')
+        ax.tick_params(axis='both',labelsize=18)
+        ax.xaxis.label.set_fontsize(22)
+        ax.yaxis.label.set_fontsize(22)
+        curves = ax.legend(handles=[phys_line,chi_line],frameon=False,loc='upper left',fontsize=17)
         ax.add_artist(curves)
         ax.legend(data_handles,data_labels,title=r'Lattice data, $a$ [fm]', frameon=False,
-                  ncol=2, loc='upper left', bbox_to_anchor=(0,.77), fontsize=14, title_fontsize=15)
+                  ncol=2, loc='upper left', bbox_to_anchor=(0,.77), fontsize=16, title_fontsize=17)
         tphys_mean, tchi_mean = gv.mean(tphys), gv.mean(tchi)
-        ymin = min(0,np.min(gv.mean(massless)-gv.sdev(massless)),
-                   np.min(gv.mean(physical)-gv.sdev(physical)), np.min((means-sd)[:n,inside]))
-        ymax = max(U0,np.max(gv.mean(massless)+gv.sdev(massless)),
-                   np.max(gv.mean(physical)+gv.sdev(physical)),np.max((means+sd)[:n,inside]))
+        ymin = min(0,np.min(gv.mean(massless)-massless_sd),
+                   np.min(gv.mean(physical)-physical_sd), np.min((means-sd)[:n,inside]))
+        ymax = max(U0,np.max(gv.mean(massless)+massless_sd),
+                   np.max(gv.mean(physical)+physical_sd),np.max((means+sd)[:n,inside]))
         ax.set(xlabel=r'$t\ [\mathrm{fm}^2]$',ylabel=r'$g^2(t)$',
-               xlim=(0,None),ylim=(ymin,ymax+.20*(ymax-ymin)))
+               xlim=(0,1.18*max(grid[-1],continuation['massless_times'][-1])),
+               ylim=(ymin,ymax+.20*(ymax-ymin)))
         ax.hlines(U0,min(tphys_mean,tchi_mean),max(tphys_mean,tchi_mean),color='.4',ls='--',lw=1.2)
         for t,color,label in ((tphys,fit_colors[0],r'$t_0^{\mathrm{phys}}$'),(tchi,fit_colors[1],r'$t_0^{\chi}$')):
             tm = float(gv.mean(t))
-            ax.errorbar(tm,U0,xerr=gv.sdev(t),fmt='o',mfc='white',color=color,capsize=4,ms=6,zorder=5)
+            ax.errorbar(tm,U0,xerr=marginal_sd(t),fmt='o',mfc='white',color=color,capsize=4,ms=6,zorder=5)
             ax.vlines(tm,ax.get_ylim()[0],U0,color=color,ls='--',lw=1.1)
-            ax.annotate(label,(tm,U0),xytext=(0,9),textcoords='offset points',ha='center',fontsize=17,color=color)
+            ax.annotate(label,(tm,U0),xytext=(0,9),textcoords='offset points',ha='center',fontsize=19,color=color)
         midpoint = (tphys_mean+tchi_mean)/2
-        ax.annotate(r'$g^2(t_0)=8\pi^2/5$',(midpoint,U0),xytext=(0,30),textcoords='offset points',
-                    ha='center',va='bottom',fontsize=16,color='.32')
+        ax.annotate(r'$g^2(t_0)\approx 8\pi^2/5$',(midpoint,U0),xytext=(0,33),textcoords='offset points',
+                    ha='center',va='bottom',fontsize=18,color='.32')
         transform = ax.get_xaxis_transform()
         ax.annotate('',xy=(tchi_mean,.26),xytext=(tphys_mean,.26),
                     xycoords=transform,textcoords=transform,arrowprops=dict(arrowstyle='<->',color='.28'))
-        ax.text(midpoint,.22,rf'$\sqrt{{t_0^{{\mathrm{{phys}}}}/t_0^{{\chi}}}}={ratio}$',
-                transform=transform,ha='center',va='top',fontsize=16,color='.28')
+        ax.text(.97,.22,rf'$\sqrt{{t_0^{{\mathrm{{phys}}}}/t_0^{{\chi}}}}={ratio}$',
+                transform=ax.transAxes,ha='right',va='top',fontsize=18,color='.28')
         ax.text(np.mean(times[[0,-1]]),.045,'SFTX matching window',transform=transform,
-                ha='center',fontsize=14,color='#4c6346')
+                ha='center',fontsize=16,color='#4c6346')
         q=member.diagnostics
         slides.save(fig,'physical_mass_matching',note=rf'Candidate {index}; $\xi={member.plan.xi:g}$; $Q={q.quality:.3g}$. '
                     'Curves are drawn over their supported intervals. The origin marks the common ultraviolet limit. '
@@ -714,7 +821,7 @@ def physical_matching(slides,result,candidate=None):
         res.legend(frameon=False,ncol=2)
         slides.save(fig,'physical_mass_residuals',note='Matching interval shaded; residual shading: propagated source SD, not a fit confidence band')
         fig,ax=plt.subplots(figsize=(12,6.5))
-        for key,label,color in [('mass_nlo','Mass, NLO','#4477AA'),('mass_nnlo','Mass, NNLO (one heavy)','#66CCEE'),('power_delta_u','Power terms','#CC6677')]:
+        for key,label,color in [('mass_nlo','Mass, NLO','#4477AA'),('mass_nnlo','Mass, NNLO','#66CCEE'),('power_delta_u','Power terms','#CC6677')]:
             ax.plot(times,fit[key],color=color,label=label)
         for e in range(n):ax.plot(times,pred[e]-np.asarray(fit['continuum']),ls='--',color=colors[e],label=rf'Cutoff, $a={float(gv.mean(p.spacings_fm[e])):.3f}$ fm')
         ax.axhline(0,color='.4',lw=1);ax.set(xlabel=r'$t\ [\mathrm{fm}^2]$',ylabel=r'$\Delta g^2_{\mathrm{GF}}$');ax.legend(frameon=False,ncol=2)
@@ -815,7 +922,7 @@ def sftx(slides,chiral,strong=None):
     scenarios=sorted(((xi0,chiral.central),*chiral.scale_variations),key=lambda v:v[0])
     xi=np.asarray([x for x,_ in scenarios]); t0=float(gv.mean(chiral.t0_fm2))
     shifts=100*np.asarray([float(gv.mean(a.t0_fm2))/t0-1 for _,a in scenarios])
-    t0sd=100*float(gv.sdev(chiral.t0_fm2))/t0
+    t0sd=100*float(marginal_sd(chiral.t0_fm2))/t0
     with slides.style():
         fig,axes=plt.subplots(2 if strong is not None else 1,1,figsize=(9,7 if strong is not None else 5),sharex=True,squeeze=False)
         ax=axes[0,0];ax.axhspan(-t0sd,t0sd,color='.7',alpha=.25,label='Central propagated ±1 SD')
@@ -858,13 +965,11 @@ def lambda_figures(slides,results,bf,*,show_msbar=False):
         fig,ax=plt.subplots(figsize=(10,6))
         fig2,ax2=plt.subplots(figsize=(10,6))
         for op,result in results.items():
-            x=np.linspace(0,result.reference_coupling,300); y=2*result.integrand(x)
-            mean,sd=gv.mean(y),gv.sdev(y);color=COLORS.get(op,'.25')
+            x=np.linspace(0,result.reference_coupling,300)
+            mean,sd,cm,cs=integrand_moments(result,x);color=COLORS.get(op,'.25')
             ax.plot(x,mean,color=color,label=LABELS.get(op,op));ax.fill_between(x,mean-sd,mean+sd,color=color,alpha=.15)
             # Preserve cross-coupling correlations in this visualization; the
             # production integral still uses its original adaptive quadrature.
-            cumulative=np.r_[0.,np.cumsum(np.diff(x)*(y[1:]+y[:-1])/2)]
-            cm,cs=gv.mean(cumulative),gv.sdev(cumulative)
             ax2.plot(x,cm,color=color,label=LABELS.get(op,op))
             ax2.fill_between(x,cm-cs,cm+cs,color=color,alpha=.15)
         for axis in (ax,ax2):
@@ -874,7 +979,7 @@ def lambda_figures(slides,results,bf,*,show_msbar=False):
         ax.set(xlabel=r'$g^2_{\mathrm{GF}}$',ylabel=r'$J(g^2_{\mathrm{GF}})$')
         legend_style = dict(frameon=True, facecolor='white', edgecolor='none', framealpha=.94)
         ax.legend(**legend_style)
-        slides.save(fig,'lambda_regular_integrand',
+        slides.save(fig,'lambda_regular_integrand',blinded=True,
             note=f'Regularized integrand. Dotted guide at {matching_guide:.6g} marks the lowest operator UV cutoff.')
         ax2.set(xlabel=r'$g^2_{\rm GF}$',ylabel=r'$\int_0^u J(v)\,dv$');ax2.legend(**legend_style)
         slides.save(fig2,'lambda_cumulative_integral',note='Correlated trapezoid visualization; production Lambda retains its original quadrature')
@@ -883,7 +988,7 @@ def lambda_figures(slides,results,bf,*,show_msbar=False):
             for scheme,offset,marker in [(LambdaScheme.GradientFlow,-.08,'o'),(LambdaScheme.MSbar,.08,'s')]:
                 if scheme==LambdaScheme.MSbar and not show_msbar:continue
                 value=result.value(scheme).value
-                ax.errorbar(j+offset,gv.mean(value),yerr=gv.sdev(value),fmt=marker,color=COLORS.get(op,'.3'),capsize=3,label=scheme.value if j==0 else None)
+                ax.errorbar(j+offset,gv.mean(value),yerr=marginal_sd(value),fmt=marker,color=COLORS.get(op,'.3'),capsize=3,label=scheme.value if j==0 else None)
         ax.set_xticks(range(len(results)),[LABELS.get(op,op) for op in results]);ax.set_ylabel(r'$\sqrt{8t_{0,\chi}}\,\Lambda$');ax.legend(frameon=False)
         slides.save(fig,'lambda_by_operator',blinded=True)
 
@@ -910,45 +1015,132 @@ def alpha_budget(slides,strong):
         slides.save(fig,'alpha_input_covariance_budget',blinded=True,note='Signed covariance terms reconstruct the propagated variance; negative terms are cancellations')
 
 
-def joint_interpolation(slides,result,bf,*,window):
-    """All fitted times, with exact stored IV inputs, on readable slide axes."""
-    times=[float(t) for t in result.configuration.flow_times if window[0]<=float(t)<=window[1]]
-    if not times:raise ValueError('No fitted times in the presentation window.')
+def _interpolation_times(result, window, spacing):
+    """Choose display slices from fitted times; never change the fitted input grid."""
+    if not np.isfinite(spacing) or spacing <= 0:
+        raise ValueError('Presentation flow-time spacing must be positive and finite.')
+    times=np.asarray([float(t) for t in result.configuration.flow_times
+                      if window[0]-1e-10 <= float(t) <= window[1]+1e-10])
+    if not len(times):
+        raise ValueError('No fitted times in the presentation window.')
+    times=np.unique(times)
+    phase=(times-times[0])/spacing
+    selected=times[np.isclose(phase,np.rint(phase),atol=1e-8,rtol=0)]
+    return selected
+
+
+def _draw_joint_interpolation(ax, result, bf, *, window, ratio, time_spacing=.2, show_data=True):
+    """Stored finite-time marginal bands and original IV GVar error bars."""
+    times=_interpolation_times(result,window,time_spacing)
+    for curve in result.curves:
+        operators=curve.observables if curve.observable=='common' else (curve.observable,)
+        for op in operators:
+            for t in times:
+                x=[];y=[]
+                for coupling in bf.iv_fits:
+                    if float(coupling.replace('p','.')) not in curve.bare_couplings:continue
+                    gm={round(float(k),10):v for k,v in bf.iv_fits[coupling]['g2'][curve.flow][op].items()}
+                    bm={round(float(k),10):v for k,v in bf.iv_fits[coupling]['beta'][curve.flow][op].items()}
+                    key=round(t,10)
+                    if key not in gm or key not in bm:
+                        raise ValueError('The current interpolation inputs lack a fitted flow time.')
+                    x.append(bf.infinite_volume.model.evaluate(0,gm[key]))
+                    y.append(bf.infinite_volume.model.evaluate(0,bm[key]))
+                if not x:continue
+                x=np.asarray(x,object);y=np.asarray(y,object)
+                low=max(min(gv.mean(x)),curve.domain[0]);high=min(max(gv.mean(x)),curve.domain[1])
+                if high<=low:continue
+                grid=np.linspace(low,high,100)
+                members=getattr(curve,'members',())
+                if members and not all(m.window[0]<=t<=m.window[1] for m in members):
+                    raise ValueError('Choose a common model time window for the presentation interpolation.')
+                mean,sd=joint_moments(curve,grid,inverse_time=1/t,observable=op)
+                scale=grid**2 if ratio else 1.
+                mean,sd=np.asarray(mean)/scale,np.asarray(sd)/scale
+                if not np.isfinite(mean).all() or not np.isfinite(sd).all() or np.any(sd<0):
+                    raise ValueError('Invalid interpolation prediction or standard deviation.')
+                ax.plot(grid,mean,color=COLORS[op],alpha=.65,lw=1.25)
+                ax.fill_between(grid,mean-sd,mean+sd,color=COLORS[op],alpha=.12,linewidth=0)
+                if show_data:
+                    values=y/x**2 if ratio else y
+                    ax.errorbar(gv.mean(x),gv.mean(values),xerr=marginal_sd(x),yerr=marginal_sd(values),
+                                fmt='o',ms=3,alpha=.65,color=COLORS[op],lw=.8,capsize=1.5)
+            ax.plot([],[],color=COLORS[op],label=LABELS[op])
+    return times
+
+
+def joint_interpolation(slides,result,bf,*,window,time_spacing=.2):
+    """Display 0.2-spaced fitted-time slices without thinning the fit itself."""
     with slides.style():
         for ratio in (False,True):
             fig,ax=plt.subplots(figsize=(10.5,6.5))
-            for curve in result.curves:
-                operators=curve.observables if curve.observable=='common' else (curve.observable,)
-                for op in operators:
-                    for t in times:
-                        x=[];y=[]
-                        for coupling in bf.iv_fits:
-                            if float(coupling.replace('p','.')) not in curve.bare_couplings:continue
-                            gm={round(float(k),10):v for k,v in bf.iv_fits[coupling]['g2'][curve.flow][op].items()}
-                            bm={round(float(k),10):v for k,v in bf.iv_fits[coupling]['beta'][curve.flow][op].items()}
-                            key=round(t,10)
-                            if key not in gm or key not in bm:raise ValueError('The current interpolation inputs lack a fitted flow time.')
-                            x.append(bf.infinite_volume.model.evaluate(0,gm[key]));y.append(bf.infinite_volume.model.evaluate(0,bm[key]))
-                        if not x:continue
-                        x=np.asarray(x,object);y=np.asarray(y,object)
-                        low=max(min(gv.mean(x)),curve.domain[0]); high=min(max(gv.mean(x)),curve.domain[1])
-                        if high<=low:continue
-                        grid=np.linspace(low,high,100)
-                        members=getattr(curve,'members',())
-                        if members and not all(m.window[0]<=t<=m.window[1] for m in members):
-                            raise ValueError('Choose a common model time window for the presentation interpolation.')
-                        if hasattr(curve,'moments'):
-                            mean,_=curve.moments(grid,inverse_time=1/t,observable=op)
-                        else:mean=gv.mean(curve.evaluate(grid,inverse_time=1/t,observable=op))
-                        ax.plot(grid,mean/grid**2 if ratio else mean,color=COLORS[op],alpha=.4,lw=.9)
-                        values=y/x**2 if ratio else y
-                        ax.errorbar(gv.mean(x),gv.mean(values),xerr=gv.sdev(x),yerr=gv.sdev(values),fmt='o',ms=2,alpha=.35,color=COLORS[op],lw=.6)
-                    ax.plot([],[],color=COLORS[op],label=LABELS[op])
+            recording=plot_layers.Recorder(ax)
+            times=_draw_joint_interpolation(recording,result,bf,window=window,ratio=ratio,time_spacing=time_spacing)
+            if ratio:
+                plot_layers.remember(result,'interpolation_ratio',(*map(float,window),float(time_spacing)),recording.layers)
             ax.set(xlabel=r'$g^2_{\rm GF}$',ylabel=r'$\beta_{\rm GF}/g_{\rm GF}^4$' if ratio else r'$\beta_{\rm GF}$',xlim=(0,16.2))
             standard.overlay_perturbative(ax,bf.perturbative_beta_function,ratio=ratio)
             ax.axvline(U0,color='black',ls='--',lw=1.2,label=r'$g^2(t_0)$')
             ax.legend(frameon=False,ncol=2,fontsize=12)
-            slides.save(fig,'interpolation_beta_over_g4' if ratio else 'interpolation_beta',window=window,note=f'All {len(times)} fitted flow times; thin curves: joint surface slices; points: IV inputs')
+            slides.save(fig,'interpolation_beta_over_g4' if ratio else 'interpolation_beta',window=window,
+                note=f'{len(times)} display slices on a {time_spacing:g} flow-time grid; all fitted times retained. '
+                     'Bands: marginal fitted SD; horizontal/vertical bars: original IV inputs and correlated beta/g^4.')
+
+
+def _draw_continuum(ax,result,*,ratio,uv_functions=None):
+    if uv_functions is None:
+        standard.plot_joint_continuum_curves(ax,result,ratio=ratio)
+        return
+    curves=[curve for curve in uv_functions.curves if curve.ultraviolet]
+    if not curves:raise ValueError('No UV-eligible continuum beta curve is available')
+    state=workspace(uv_functions)
+    for curve in curves:
+        op=curve.key[2];lo,hi=curve.measured_domain
+        for grid,style,label in ((np.linspace(0.,lo,160),'--',None),
+                                 (np.linspace(lo,hi,250),'-',LABELS.get(op,op))):
+            mean,sd=continuum_moments(uv_functions,curve,grid,state=state)
+            if not ratio:mean,sd=mean*grid**2,sd*grid**2
+            color=COLORS.get(op,'0.25')
+            ax.plot(grid,mean,color=color,ls=style,lw=2.6,label=label,zorder=4)
+            ax.fill_between(grid,mean-sd,mean+sd,color=color,alpha=.18,linewidth=0,zorder=3)
+    ax.plot([],[],color='0.3',ls='--',label=r'Continuation to $g^2_{\rm GF}=0$')
+
+
+def continuum_beta(slides,result,bf,*,ratio,uv_functions=None):
+    """Separate continuum figure with its own notebook x/y limits."""
+    with slides.style():
+        fig,ax=plt.subplots(figsize=(10.5,6.5))
+        recording=plot_layers.Recorder(ax)
+        _draw_continuum(recording,result,ratio=ratio,uv_functions=uv_functions)
+        ax.set(xlim=(0,16.2),xlabel=r'$g^2_{\mathrm{GF}}$',
+               ylabel=r'$\beta_{\mathrm{GF}}/g_{\mathrm{GF}}^4$' if ratio else r'$\beta_{\mathrm{GF}}$')
+        standard.overlay_perturbative(recording,bf.perturbative_beta_function,ratio=ratio)
+        recording.axvline(U0,color='black',ls='--',lw=1.3,label=r'$g^2(t_0)$')
+        if ratio:
+            plot_layers.remember(result,'continuum_ratio',(),recording.layers)
+        ax.legend(frameon=False,ncol=2,fontsize=14)
+        slides.save(fig,'compactified_continuum_beta_over_g4' if ratio else 'compactified_continuum_beta',
+                    note='Continuum limit with marginal SD bands; dashed continuation below measured support.')
+
+
+def continuum_with_interpolation(slides,result,bf,*,window,time_spacing=.2,uv_functions=None):
+    """Only replay source plot arrays from 7 and 9A. No numerical evaluation."""
+    interpolation=plot_layers.require(result,'interpolation_ratio',(*map(float,window),float(time_spacing)))
+    continuum=plot_layers.require(result,'continuum_ratio',())
+    with slides.style():
+        fig,ax=plt.subplots(figsize=(10.5,6.5))
+        print('[presentation 9B] Combining already plotted interpolation and continuum data',flush=True)
+        plot_layers.replay(ax,interpolation)
+        plot_layers.replay(ax,continuum)
+        ax.set(xlim=(0,16.2),xlabel=r'$g^2_{\mathrm{GF}}$',ylabel=r'$\beta_{\mathrm{GF}}/g_{\mathrm{GF}}^4$')
+        ax.plot([],[],color='.35',lw=1.25,alpha=.65,label='Finite-time interpolation')
+        ax.plot([],[],color='.35',lw=2.6,label='Continuum limit')
+        handles,labels=ax.get_legend_handles_labels();entries=dict(zip(labels,handles))
+        ax.legend(entries.values(),entries.keys(),frameon=False,ncol=2,fontsize=13)
+        print('[presentation 9B] Exporting PDF, SVG and PNG',flush=True)
+        slides.save(fig,'compactified_continuum_with_interpolation_beta_over_g4',window=window,
+                    note=f'Exact plot layers from cells 7 and 9A; displayed spacing {time_spacing:g}. '
+                         'No fit, prediction, input error bar or covariance is evaluated in 9B.')
 
 
 def joint_quality(slides,result):
@@ -1013,14 +1205,31 @@ def source_flow(slides,flow,*,name):
     stage=[k for k in allocations if flow.nodes[k]['column']>0 and k != flow.target]
     integral_order = {'lambda/pt-extension': 0, 'lambda/intermediate': 1, 'lambda/strong': 2}
     stage.sort(key=lambda k:(flow.nodes[k]['column'], integral_order.get(k, 0), k))
+    grouped=all(key in stage for key in ('mass','volume','joint'))
+    def stage_group(key):
+        if key in ('mass','volume','joint'):return 0
+        if key.startswith(('lambda/','region/')) or key=='input/lambda':return 1
+        if key.startswith('radius/') or key in ('physical-matching','input/radius'):return 2
+        if key=='running':return 3
+        return 4
+    if grouped:
+        preferred={'mass':0,'volume':1,'joint':2,'input/lambda':3,**integral_order}
+        stage.sort(key=lambda k:(stage_group(k),preferred.get(k,0),flow.nodes[k]['column'],k))
     with slides.style():
         fig,axes=plt.subplots(1,2,figsize=(16,max(5,.46*max(len(stage),len(labels))+2)))
         for ax,title,names,values in (
                 (axes[0],'Sources',labels,amounts),
                 (axes[1],'Analysis stages',[label(k) for k in stage],[allocations[k] for k in stage])):
             percentages=100*np.asarray(values)/total
-            ax.barh(range(len(names)),percentages,color=['#b22222' if v<0 else '#003366' for v in percentages])
-            ax.set_yticks(range(len(names)),[textwrap.fill(n,24) if '$' not in n else n for n in names],fontsize=12)
+            positions=np.arange(len(names),dtype=float)
+            if title=='Analysis stages':
+                breaks=([i for i in range(1,len(stage)) if stage_group(stage[i])!=stage_group(stage[i-1])]
+                        if grouped else ([3] if len(names)>3 else []))
+                for boundary in breaks:
+                    positions[boundary:]+=.8
+                    ax.axhline((positions[boundary-1]+positions[boundary])/2,color='.6',lw=.8,ls='--')
+            ax.barh(positions,percentages,color=['#b22222' if v<0 else '#003366' for v in percentages])
+            ax.set_yticks(positions,[textwrap.fill(n,24) if '$' not in n else n for n in names],fontsize=12)
             ax.tick_params(axis='x',labelsize=12)
             ax.set_title(title,fontsize=15)
             ax.invert_yaxis()

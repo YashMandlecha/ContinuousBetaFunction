@@ -21,10 +21,52 @@ import numpy as np
 from scipy import linalg, optimize, sparse
 
 from .covariance import WeightEvidence, projected_quality, smoother_quality
+from .cutoff_compactified import CutoffCompactified
 from .interpolation_models import RationalModel
 from .joint import JointProblem, JointSolution, initialize_rational_cutoff
 from .positive_joint import constraint,aligned_change,PositiveCoefficientEvidence,positive_quality
 from .polynomial import FitError
+
+
+# Selected operator-block AD evaluation adapted from Peterson,
+# GradientFlowRGToolkit 5d07b1d (MIT); same bound evaluator and derivatives.
+def _ad_prediction(problem: JointProblem, x: np.ndarray, parameters: np.ndarray) -> np.ndarray:
+    bound = problem.bound
+    artifacts = bound.model.artifacts
+    inverse_time = 1/problem.times
+    if (type(artifacts) is not CutoffCompactified or artifacts.level != 'beta'
+            or artifacts.basis != 'power' or artifacts.curvature or artifacts.spacing is not None
+            or artifacts.anomalous_dimension or len(bound.observables) < 2
+            or np.shape(problem.observables) != x.shape or inverse_time.shape != x.shape
+            or np.all(inverse_time == 0) or not np.all(np.isfinite(inverse_time))):
+        return bound.evaluate(x, inverse_time, parameters, problem.observables)
+    if len(parameters) != bound.parameter_count:
+        raise FitError('joint parameter count does not match the declared operator blocks')
+    observed = np.asarray(problem.observables)
+    if not np.all(np.isin(observed, bound.observables)):
+        raise FitError('finite-spacing common-continuum predictions require a fitted observable')
+
+    count = bound.continuum.parameter_count
+    y = bound.continuum.evaluate(x, parameters[:count])
+    scale = artifacts.pole_scale or bound.model.continuum.pole_scale
+    times = artifacts.reference_time*inverse_time
+    size = artifacts.parameter_count
+    for i, operator in enumerate(bound.observables):
+        selected = observed == operator
+        coefficients = parameters[count+i*size:count+(i+1)*size]
+        # Each cutoff block affects only one operator. The full evaluator's
+        # disjoint selectors discard all other rows after tracing their gvars.
+        y[selected] = y[selected]+artifacts.evaluate(x[selected], times[selected], coefficients, scale)
+        if artifacts.one_loop is not None:
+            # Evaluate the table on the original time grid, including its
+            # domain checks, before applying the same operator selector.
+            try:
+                delta = artifacts.one_loop.delta(times, artifacts.reference_time, operator)
+                delta = np.broadcast_to(delta, x.shape)
+            except ValueError as error:
+                raise FitError(str(error)) from error
+            y[selected] = y[selected]+artifacts._one_loop_shape(x[selected], scale)*delta[selected]
+    return y
 
 
 def _partials(problem: JointProblem, x: np.ndarray, p: np.ndarray
@@ -32,7 +74,7 @@ def _partials(problem: JointProblem, x: np.ndarray, p: np.ndarray
     # Each output depends only on its own x. A shared AD shift recovers all
     # diagonal x derivatives without allocating n additional AD variables.
     local = gv.gvar_factory()(np.r_[p, 0.], np.ones(len(p)+1))
-    y = problem.bound.evaluate(x+local[-1], 1/problem.times, local[:-1], problem.observables)
+    y = _ad_prediction(problem, x+local[-1], local[:-1])
     derivative = np.asarray(gv.deriv(y, local), dtype=float)
     return np.asarray(gv.mean(y)), derivative[:, :-1], derivative[:, -1]
 
@@ -196,19 +238,6 @@ def solve_uncorrelated_joint(problem: JointProblem, *, quality: bool = True) -> 
     final_scales = np.linalg.norm(np.vstack((whitened, prior)),axis=0)
     effective = whitened/final_scales[None,:]
     augmented = np.vstack((effective, prior/final_scales[None,:]))
-    # Orthonormal complement to the nuisance direction in each (x_i,y_i)
-    # residual pair: [-fx*sx/d, sy/d]. After original whitening this is
-    # [-fx/d, 1/d]. This retains the x-y covariance, including its sign.
-    if latent:
-        cxx, cxy, cyy = covariance[:n, :n], covariance[:n, n:], covariance[n:, n:]
-        residual_covariance = (cyy + fx[:, None]*cxx*fx[None, :]
-                               - fx[:, None]*cxy - cxy.T*fx[None, :])/np.outer(d, d)
-    else:
-        residual_covariance = covariance/np.outer(d, d)
-    input_norm = float(np.max((np.abs(covariance)@(1/errors))/errors))
-    roundoff_bound = 128*len(errors)*np.finfo(float).eps*max(1., input_norm)
-    data = result.fun[:len(result.fun)-m] if m else result.fun
-    statistic = float(data@data)
     orthogonal, triangular = linalg.qr(augmented, mode='economic')
     full = linalg.solve_triangular(triangular, orthogonal.T)          # scaled parameters <- [data; prior]
     gain = full[:, :n]/final_scales[:,None]
@@ -234,29 +263,42 @@ def solve_uncorrelated_joint(problem: JointProblem, *, quality: bool = True) -> 
             response=projection@response
             extra=projection@extra
             prior_covariance=extra@extra.T
-    if not quality:
-        q = None
-    elif positive is not None:
-        saturated=float(np.sum(np.diag(covariance)/errors**2))-float(np.trace(residual_covariance))
-        q=positive_quality(statistic,whitened,prior,residual_covariance,h,
-            bound.model.continuum.taylor_width,positive_active,saturated_trace=saturated)
-    elif m:
-        # Retain the exact rank-k smoother factors instead of an n-by-n hat.
-        # (I-H) F R^-1 = X A^-1 [R^T; 0]: the fitted values' response to the prior
-        # pseudo-observations. Exact for this linear smoother, and accurate even
-        # when the prior covariance F (R^T R)^-1 F^T spans many orders of magnitude.
-        # Augmented QR: H=Q_data Q_data^T, Z=Q_data Q_prior^T.
-        # These orthogonal factors avoid cancellation through R^-1.
-        factor = orthogonal[:n]@orthogonal[n:].T
-        # tr(W C) over every weighted observation minus its part in these residual
-        # coordinates is the exactly fitted (saturated) latent-coupling block. Flat-prior
-        # members count it through tr(W C) - E[loss]; count it here the same way.
-        saturated = float(np.sum(np.diag(covariance)/errors**2))-float(np.trace(residual_covariance))
-        q = smoother_quality(statistic, None, factor, residual_covariance, n-(k-m),
-                             saturated_trace=saturated, roundoff_bound=roundoff_bound,
-                             smoother_factors=(orthogonal[:n], orthogonal[:n].T))
-    else:
-        q = projected_quality(statistic, effective, residual_covariance, roundoff_bound=roundoff_bound)
+    q = None
+    if quality:
+        # Orthonormal complement to the nuisance direction in each (x_i,y_i)
+        # residual pair: [-fx*sx/d, sy/d]. After original whitening this is
+        # [-fx/d, 1/d]. This retains the x-y covariance, including its sign.
+        if latent:
+            cxx, cxy, cyy = covariance[:n, :n], covariance[:n, n:], covariance[n:, n:]
+            residual_covariance = (cyy + fx[:, None]*cxx*fx[None, :]
+                                   - fx[:, None]*cxy - cxy.T*fx[None, :])/np.outer(d, d)
+        else:
+            residual_covariance = covariance/np.outer(d, d)
+        input_norm = float(np.max((np.abs(covariance)@(1/errors))/errors))
+        roundoff_bound = 128*len(errors)*np.finfo(float).eps*max(1., input_norm)
+        data = result.fun[:len(result.fun)-m] if m else result.fun
+        statistic = float(data@data)
+        if positive is not None:
+            saturated=float(np.sum(np.diag(covariance)/errors**2))-float(np.trace(residual_covariance))
+            q=positive_quality(statistic,whitened,prior,residual_covariance,h,
+                bound.model.continuum.taylor_width,positive_active,saturated_trace=saturated)
+        elif m:
+            # Retain the exact rank-k smoother factors instead of an n-by-n hat.
+            # (I-H) F R^-1 = X A^-1 [R^T; 0]: the fitted values' response to the prior
+            # pseudo-observations. Exact for this linear smoother, and accurate even
+            # when the prior covariance F (R^T R)^-1 F^T spans many orders of magnitude.
+            # Augmented QR: H=Q_data Q_data^T, Z=Q_data Q_prior^T.
+            # These orthogonal factors avoid cancellation through R^-1.
+            factor = orthogonal[:n]@orthogonal[n:].T
+            # tr(W C) over every weighted observation minus its part in these residual
+            # coordinates is the exactly fitted (saturated) latent-coupling block. Flat-prior
+            # members count it through tr(W C) - E[loss]; count it here the same way.
+            saturated = float(np.sum(np.diag(covariance)/errors**2))-float(np.trace(residual_covariance))
+            q = smoother_quality(statistic, None, factor, residual_covariance, n-(k-m),
+                                 saturated_trace=saturated, roundoff_bound=roundoff_bound,
+                                 smoother_factors=(orthogonal[:n], orthogonal[:n].T))
+        else:
+            q = projected_quality(statistic, effective, residual_covariance, roundoff_bound=roundoff_bound)
     q = None if q is None else replace(q, design_condition=physical_condition)
     jac = jacobian(result.x)
     column_norms = np.sqrt(np.asarray(jac.power(2).sum(axis=0)).ravel())

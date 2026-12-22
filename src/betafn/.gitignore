@@ -14,6 +14,11 @@
 /*.toc
 /*_MEMO.md
 /*_NOTES.md
+# Coding-agent working notes and change logs.
+/AGENTS.md
+/CLAUDE.md
+# Notebook maintenance helpers embed working notebook cell content.
+/notebook_*.py
 /notes/
 /documentation/
 /recovered_codex_chats/
