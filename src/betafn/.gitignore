@@ -66,3 +66,6 @@ _analysis_engine/stages/one_loop/_gfrg_oneloop*.dll
 
 # General source documentation, Python modules/tests, and required coefficient
 # JSON/NPZ tables under _analysis_engine remain eligible for version control.
+
+# Local variation-study outputs (blinded results, large figures)
+/analysis_scripts/results/

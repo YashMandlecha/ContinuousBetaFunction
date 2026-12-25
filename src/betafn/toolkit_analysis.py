@@ -160,6 +160,7 @@ def make_joint_configuration(gf, *, windows, degrees=(5,), pole_scales=(8.,),
                              prior_basis='hybrid', prior_width=.05, prior_decay=1.,
                              free_basis='power', prior_start=None,
                              positive_four_loop=False, empirical_bayes_decay=True,
+                             hyperparameter_penalty=None, empirical_bayes_taylor=True,
                              taylor_orders=1, taylor_width=.001, taylor_decay=.5,
                              smooth_scale=.1, smooth_range=(.1,100.), smooth_ridge=1.,
                              cutoff_coupling_powers=(0,1,2), cutoff_time_powers=(1,),
@@ -194,6 +195,14 @@ def make_joint_configuration(gf, *, windows, degrees=(5,), pole_scales=(8.,),
         raise ValueError('Toolkit covariance must be bruno_sommer or full')
     if prior_mode!='none' and covariance!='bruno_sommer':
         raise ValueError('Toolkit Gaussian-prior/EB solver requires bruno_sommer working weights')
+    if hyperparameter_penalty not in (None,'gamma2'):
+        raise ValueError("hyperparameter_penalty must be None or 'gamma2'")
+    if hyperparameter_penalty is not None and prior_mode!='empirical_bayes':
+        raise ValueError('hyperparameter_penalty applies only to prior_mode="empirical_bayes"')
+    if not isinstance(empirical_bayes_taylor,bool):
+        raise ValueError('empirical_bayes_taylor must be bool')
+    if not empirical_bayes_taylor and (prior_mode!='empirical_bayes' or prior_basis!='hybrid'):
+        raise ValueError('empirical_bayes_taylor=False applies only to the empirical-Bayes hybrid prior')
     if prior_basis=='smooth' and prior_mode!='fixed':
         raise ValueError('The toolkit supports smooth priors only as explicitly fixed priors')
     if not np.isfinite(time_spacing) or time_spacing<=0:
@@ -220,6 +229,8 @@ def make_joint_configuration(gf, *, windows, degrees=(5,), pole_scales=(8.,),
                         free_basis=free_basis,prior_start=prior_start,
                         positive_four_loop=positive_four_loop,
                         empirical_bayes_decay=empirical_bayes_decay,
+                        hyperparameter_penalty=(hyperparameter_penalty if prior_mode=='empirical_bayes' else None),
+                        empirical_bayes_taylor=empirical_bayes_taylor,
                         four_loop_coefficient=four_loop)
             if prior_basis=='smooth':
                 kwargs.update(smooth_scale=smooth_scale,smooth_range=smooth_range,smooth_ridge=smooth_ridge,

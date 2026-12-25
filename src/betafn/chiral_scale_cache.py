@@ -76,6 +76,95 @@ def _comparison_contract(payload):
     return _plain(payload)
 
 
+def _flat(value, path=''):
+    """Leaf values of a JSON-like tree keyed by path."""
+    if isinstance(value, dict):
+        out = {}
+        for key, item in value.items():
+            out.update(_flat(item, f'{path}/{key}' if path else str(key)))
+        return out
+    if isinstance(value, list) and value and all(isinstance(v, (dict, list)) for v in value):
+        out = {}
+        for i, item in enumerate(value):
+            out.update(_flat(item, f'{path}[{i}]'))
+        return out
+    return {path: value}
+
+
+def _numeric_change(old, new):
+    try:
+        a, b = np.asarray(old, float), np.asarray(new, float)
+    except (TypeError, ValueError):
+        return None
+    if a.shape != b.shape:
+        return f'size {a.shape} -> {b.shape}'
+    scale = np.maximum(np.abs(a), 1e-300)
+    return f'max relative change {float(np.max(np.abs(a - b) / scale)):.2e}' if a.size else None
+
+
+def describe_contract_changes(old, new, *, limit=12):
+    """Plain-language list of what differs between a saved and the current contract.
+
+    Reports model settings (e.g. the beta-function degree), sizes and the size of
+    numerical changes; never protected final values.
+    """
+    lines = []
+    old_curves, new_curves = old.get('curves', []), new.get('curves', [])
+    if len(old_curves) != len(new_curves):
+        lines.append(f'beta-function curves: {len(old_curves)} -> {len(new_curves)}')
+    for a, b in zip(old_curves, new_curves):
+        label = '/'.join(map(str, b.get('key', ())))
+        fa = _flat([m.get('bound', {}) for m in a.get('members', [])])
+        fb = _flat([m.get('bound', {}) for m in b.get('members', [])])
+        settings = [f'{k.split("/")[-1]} {fa.get(k)!r} -> {fb.get(k)!r}' for k in sorted(set(fa) | set(fb))
+                    if '/arguments/' in k and fa.get(k) != fb.get(k)]
+        if settings:
+            lines.append(f'beta-function model ({label}): ' + ', '.join(dict.fromkeys(settings)))
+        if len(a.get('members', [])) != len(b.get('members', [])):
+            lines.append(f'beta-function members ({label}): {len(a["members"])} -> {len(b["members"])}')
+        change = _numeric_change(a.get('domain'), b.get('domain'))
+        if a.get('domain') != b.get('domain') and change:
+            lines.append(f'measured coupling range ({label}): {change}')
+    if old.get('mean') != new.get('mean'):
+        change = _numeric_change(old.get('mean'), new.get('mean'))
+        lines.append('beta-function coefficients: ' + (change or 'changed'))
+    if old.get('covariance') != new.get('covariance'):
+        change = _numeric_change(old.get('covariance'), new.get('covariance'))
+        lines.append('beta-function covariance: ' + (change or 'changed'))
+    if old.get('source_partition') != new.get('source_partition'):
+        ga = [g.get('kind') for g in old.get('source_partition', {}).get('groups', [])]
+        gb = [g.get('kind') for g in new.get('source_partition', {}).get('groups', [])]
+        kinds = sorted(set(ga) ^ set(gb))
+        lines.append(f'error-source partition: {len(ga)} -> {len(gb)} groups'
+                     + (f'; kinds added/removed: {", ".join(map(str, kinds))}' if kinds else ''))
+    fa, fb = _flat(old.get('configuration', {})), _flat(new.get('configuration', {}))
+    changed = [k for k in sorted(set(fa) | set(fb)) if fa.get(k) != fb.get(k)]
+    if changed:
+        lines.append('t0-fit settings: ' + ', '.join(changed[:6]) + (' ...' if len(changed) > 6 else ''))
+    ia, ib = old.get('implementation', {}), new.get('implementation', {})
+    files = sorted(k for k in set(ia) | set(ib) if ia.get(k) != ib.get(k))
+    if files:
+        lines.append('fit code changed: ' + ', '.join(files[:6]) + (' ...' if len(files) > 6 else ''))
+    for key in ('nf', 'nc', 'validation', 'provenance', 'schema'):
+        if old.get(key) != new.get(key):
+            lines.append(f'{key} changed')
+    return lines[:limit]
+
+
+def mismatch_report(diagnostics):
+    """Readable reason a saved t0 checkpoint was not reused (newest saved run first)."""
+    candidates = sorted(diagnostics.get('candidates', ()), key=lambda c: c.get('saved', ''), reverse=True)
+    if not candidates:
+        return 'No saved t0 checkpoint exists for this analysis.'
+    newest = candidates[0]
+    text = [f'Newest saved t0 checkpoint ({newest.get("saved", "unknown date")}) differs from the current analysis:']
+    text += ['  - ' + line for line in newest.get('details') or newest.get('changed_sections', ())]
+    if len(candidates) > 1:
+        text.append(f'{len(candidates) - 1} older checkpoint(s) also differ '
+                    '(see chiral_cache_diagnostics["candidates"]).')
+    return '\n'.join(text)
+
+
 def _contract_digest(payload):
     encoded=json.dumps(_plain(payload),sort_keys=True,separators=(',',':'),allow_nan=False).encode()
     return hashlib.sha256(encoded).hexdigest()
@@ -352,7 +441,14 @@ def load_chiral_cache(configuration, functions, directory, *, partition=None, di
             old=_comparison_contract(old)
             changed=_contract_changes(old,contract)
             if diagnostics is not None:
-                diagnostics['candidates'].append(dict(record=str(candidate),changed_sections=changed))
+                from datetime import datetime
+                try:
+                    details=describe_contract_changes(old,contract) if changed else []
+                except Exception as error:  # the report must never block the safety check
+                    details=[f'(could not describe changes: {type(error).__name__})']
+                diagnostics['candidates'].append(dict(record=str(candidate),changed_sections=changed,
+                    details=details,
+                    saved=datetime.fromtimestamp(candidate.stat().st_mtime).strftime('%Y-%m-%d %H:%M')))
             if not changed:
                 root=candidate.parent
                 break

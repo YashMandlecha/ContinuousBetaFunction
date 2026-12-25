@@ -81,7 +81,9 @@ class RunRecorder:
             limitations=['A run ledger is provenance, not an independent proof of correctness.',
                          'Raw data remain external. Inventory records sizes/mtimes; full multi-GB rehash is not repeated.',
                          'Preparation sidecars retain all marginal means/errors; joint covariance is reconstructed by the recorded pipeline, not from marginal summaries.'])
-        source_root=self.notebook.parent
+        # The betafn package itself (identical to the notebook folder for nf4_notebook.ipynb;
+        # a frozen snapshot elsewhere must still record the code that actually ran).
+        source_root=Path(__file__).resolve().parent
         self.run['implementation_sha256']={str(p.relative_to(source_root)):hashlib.sha256(p.read_bytes()).hexdigest()
             for p in sorted(source_root.glob('*.py'))}
         self.run['implementation_sha256'].update({str(p.relative_to(source_root)):hashlib.sha256(p.read_bytes()).hexdigest()

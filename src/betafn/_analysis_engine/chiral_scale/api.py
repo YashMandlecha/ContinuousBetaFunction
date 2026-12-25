@@ -255,8 +255,11 @@ class PhysicalFlowData:
         archive,metadata=Path(archive),Path(metadata)
         meta=json.loads(metadata.read_text())
         scale=meta.get('spacing_convention',{})
-        if (scale.get('flow'),scale.get('observable'),scale.get('tree_level_correction'))!=('symanzik','s',True):
-            raise ChiralScaleError('projection does not declare tree-normalized Symanzik/Symanzik local w0')
+        # Production: tree-normalized Symanzik-flow local w0/a of the Symanzik observable.
+        # The clover observable (A. Bazavov's w0 default) is accepted as a declared
+        # scale-setting discretization scenario; the continuum w0 is the same.
+        if (scale.get('flow'),scale.get('tree_level_correction'))!=('symanzik',True) or scale.get('observable') not in ('s','c'):
+            raise ChiralScaleError('projection does not declare tree-normalized Symanzik-flow local w0 (observable s or c)')
         if not meta.get('tree_level_normalization'):
             raise ChiralScaleError('projection has no coupling tree-normalization evidence')
         with np.load(archive,allow_pickle=False) as d:

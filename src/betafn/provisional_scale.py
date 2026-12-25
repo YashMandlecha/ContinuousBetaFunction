@@ -43,6 +43,13 @@ def parse_energy_history(text, *, observable='c', final_pair='symanzik'):
             raise ValueError('Malformed GFLOW row')
         t = round(float(values[0]), 10)
         clover, plaquette, final = values[1]+values[2], values[3]+values[4], values[5]+values[6]
+        if observable != 'c' and t >= 1.0 and plaquette > 1.5:
+            # The production MILC/QUDA flow logs carry average Re Tr of plaquettes and
+            # 1x2 rectangles in these pairs (-> 6 resp. 2 at large flow time), NOT
+            # energies. Reading them as energies is wrong; the verified conversion is
+            # physical_point_projection/build_projection.py::parse_history.
+            raise ValueError('The plaquette/rectangle pairs of this log are loop traces, not energies; '
+                             'use observable="c" or build_projection.parse_history')
         symanzik = final if final_pair == 'symanzik' else (5*plaquette-2*final)/3
         energy = float({'c':clover, 'p':plaquette, 's':symanzik}[observable])
         if t in rows and not np.isclose(rows[t], energy, rtol=1e-10, atol=1e-12):

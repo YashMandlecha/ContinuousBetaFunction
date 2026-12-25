@@ -99,8 +99,9 @@ def test_score_residual_gradient_against_finite_differences():
 
 def test_hybrid_response_with_active_bound_and_unused_decay():
     # The production-style one-Taylor-coefficient block has no Taylor-decay
-    # direction. The other decay hits a bound in this synthetic example;
-    # remaining widths minimize a nonzero score residual, not score=0.
+    # direction. The other decay hits a bound in this synthetic example; since
+    # 2026-12-24 the remaining widths are verified roots (KKT system), not a
+    # least-squares minimum of nonzero scores.
     problem = example(False)
     model = problem.bound.model
     continuum = replace(model.continuum, prior_basis='hybrid', taylor_orders=1,
@@ -111,6 +112,7 @@ def test_hybrid_response_with_active_bound_and_unused_decay():
     chosen = dict(fit.hyperparameters)
     assert chosen['normalized_score_taylor_decay'] == 0
     assert chosen['prior_decay_at_bound'] == 1
+    assert abs(chosen['normalized_score_taylor_width']) < 1e-6 and abs(chosen['normalized_score_prior_width']) < 1e-6
     direction = np.random.default_rng(12).normal(size=len(problem.means))*np.sqrt(np.diag(problem.covariance))
     estimates = []
     epsilon = .003

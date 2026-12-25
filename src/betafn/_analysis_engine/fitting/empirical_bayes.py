@@ -59,7 +59,10 @@ from scipy import linalg, optimize
 from .joint import JointProblem, JointSolution
 from .polynomial import FitError
 
-BOUNDS = {'width': (1e-8, 10.), 'decay': (.02, 2.5)}
+# Width upper bound raised from 10 to 1e3 (24 Dec 2026): compactified w-basis
+# coefficients are themselves O(1-10), so 10 could bind without a reason; a
+# width at 1e3 is a flat prior (data-determined coefficients), never a switch-off.
+BOUNDS = {'width': (1e-8, 1e3), 'decay': (.02, 2.5)}
 
 
 @dataclass(frozen=True)
@@ -215,6 +218,21 @@ class PriorModel:
     def positive_four_loop(self):
         return self.continuum.positive_four_loop
 
+    @property
+    def hyperparameter_penalty(self):
+        penalty = getattr(self.continuum, 'hyperparameter_penalty', None)
+        if penalty == 'gamma2':
+            # Proper only for widths shared by >= 2 coordinates (see the model field).
+            sizes = {width: size for width, _, size in self.continuum._estimated_blocks()}
+            if self.cutoff_count:
+                sizes['cutoff_width'] = self.cutoff_count
+            small = sorted(name for name, size in sizes.items() if size < 2)
+            if small:
+                raise FitError(f'hyperparameter_penalty="gamma2" is improper for {", ".join(small)}: a width '
+                               'estimated from one coordinate has no penalized maximum. Hold it fixed '
+                               '(empirical_bayes_taylor=False for the Taylor block).')
+        return penalty
+
     def prior_scales(self):
         base=self.continuum.prior_scales()
         return np.r_[base,np.full(self.cutoff_count,self.cutoff_width)]
@@ -358,51 +376,162 @@ class Hyperparameters:
     at_bound: tuple[bool, ...]
     optimizer_success: bool = True
     optimizer_optimality: float = float("nan")
+    # One estimated hyperparameter: number of admissible (KKT) points found by
+    # the exhaustive bracketing scan; >1 means the moment equations are not
+    # unique and the selection rule (largest integrated estimating function) applied.
+    solutions: int = 1
 
 
 def _bounds(name: str) -> tuple[float, float]:
     return BOUNDS['width' if name.endswith('width') else 'decay']
 
 
+# Largest admissible residual of the bound-constrained (KKT) moment equations,
+# in units of the score's null standard deviation. A converged root is ~1e-10.
+KKT_TOLERANCE = 1e-6
+
+
+def penalty_scores(names: tuple[str, ...], penalty: str | None) -> np.ndarray:
+    """d log p(h) / d log h of the declared hyperprior, added to the raw scores."""
+    if penalty is None:
+        return np.zeros(len(names))
+    if penalty == 'gamma2':
+        # Gamma(2, rate->0) on a width s: log p = log s + const, d/dlog s = 1.
+        # Decays carry no penalty (a decay is not a variance component).
+        return np.array([1. if n.endswith('width') else 0. for n in names])
+    raise FitError(f'unknown empirical-Bayes hyperparameter penalty {penalty!r}')
+
+
 def solve_hyperparameters(state: Linearization, continuum: object) -> Hyperparameters:
-    """Root of the normalized moment equations for every declared hyperparameter, inside bounds."""
+    """Solve the moment equations for every declared hyperparameter inside bounds.
+
+    The bounded problem is a nonlinear complementarity problem: an interior
+    hyperparameter has a zero score, one at its lower (upper) bound a score <= 0
+    (>= 0). It is solved as the root of z - clip(z + score(z)) (projected
+    equation), and the root is VERIFIED: if no point satisfies these conditions
+    to KKT_TOLERANCE the fit fails. Before 2026-12-24 a least-squares minimum of
+    the scores was accepted silently even when it was not a solution.
+    """
     names = continuum.hyperparameter_names
     lower = np.log([_bounds(n)[0] for n in names]); upper = np.log([_bounds(n)[1] for n in names])
     positive=continuum.positive_four_loop
+    penalty=penalty_scores(names, getattr(continuum, 'hyperparameter_penalty', None))
+    if positive and np.any(penalty):
+        raise FitError('the hyperparameter penalty is not defined for the half-normal four-loop branch')
     unused=np.array([not np.any(d) for d in continuum.prior_log_derivatives()])
 
     def model(z: np.ndarray) -> object:
         return continuum.with_values({n:float(np.exp(v)) for n,v in zip(names,z)})
 
-    def normalized(z):
+    def raw(z):
         candidate = model(z)
         if candidate.positive_four_loop:value,sd,_=positive_scores(state,candidate)
         else:value, sd = general_scores(state, candidate.prior_scales(), candidate.prior_log_derivatives())
+        return value+penalty, sd
+
+    def normalized(z):
+        value, sd = raw(z)
         return value/sd
 
     def equations(z: np.ndarray) -> np.ndarray:
-        score=normalized(z)
-        # Complementarity for positive-prior widths: a negative scale score
-        # at its lower bound (or positive at its upper bound) is an admissible
-        # boundary solution. It must not distort the other moment equations.
-        return z-np.clip(z+score,lower,upper) if positive else score
+        # Complementarity: a score pointing out of the box at an active bound
+        # is an admissible boundary solution and does not distort the others.
+        return z-np.clip(z+normalized(z),lower,upper)
 
     start = np.clip(np.log([continuum.value(n) for n in names]), lower+1e-9, upper-1e-9)
-    if positive:
-        selected=np.flatnonzero(~unused)
-        def complete(free):
-            z=start.copy();z[selected]=free;return z
-        result=optimize.least_squares(lambda free:equations(complete(free))[selected],
-            start[selected],bounds=(lower[selected],upper[selected]),xtol=1e-10,ftol=1e-12,gtol=1e-12)
-        z=complete(result.x)
-    else:
-        result = optimize.least_squares(equations, start, bounds=(lower, upper), xtol=1e-10, ftol=1e-12, gtol=1e-12)
-        z = result.x
-    if not result.success:
-        raise FitError(f'empirical-Bayes hyperparameter optimizer failed: {result.message}')
+    selected=np.flatnonzero(~unused)
+
+    def solve(z0, free):
+        if not len(free):
+            return z0, None
+        def complete(values):
+            z=z0.copy();z[free]=values;return z
+        result=optimize.least_squares(lambda values:equations(complete(values))[free],
+            z0[free],bounds=(lower[free],upper[free]),xtol=1e-12,ftol=1e-14,gtol=1e-14)
+        return complete(result.x), result
+
+    if len(selected) == 1:
+        # Exact for one estimated hyperparameter: scan the whole bounded range,
+        # bracket every root and keep all admissible (KKT) points. A gradient
+        # solver can stall between a sign change and leave a solvable problem
+        # unsolved (seen on real data, 24 Dec 2026).
+        z, count = _one_dimensional(selected[0], start, lower, upper, raw)
+        residual = np.abs(equations(z)[selected])
+        if np.max(residual) > KKT_TOLERANCE:
+            raise FitError(f'empirical-Bayes bracketing returned a non-solution (KKT residual {np.max(residual):.2e})')
+        at_bound = tuple(bool(abs(z[i]-lower[i]) < 1e-6 or abs(z[i]-upper[i]) < 1e-6) for i in range(len(names)))
+        return Hyperparameters(tuple((n, float(np.exp(v))) for n, v in zip(names, z)),
+                               tuple(float(e) for e in normalized(z)), at_bound, True,
+                               float(np.max(residual)), count)
+    z, result = solve(start, selected)
+    # Active-set completion. A width whose score keeps one sign as it shrinks
+    # has a flat normalized score (value and SD both scale with width^2), so a
+    # gradient solver stalls on the plateau instead of reaching the bound where
+    # the complementarity condition holds. Move every coordinate that is not
+    # solved to the bound its score points to and re-solve the others; the
+    # result is accepted only if the full KKT system then holds.
+    active = np.zeros(len(names), bool)
+    for _ in range(len(selected)):
+        residual = np.abs(equations(z))
+        pending = [i for i in selected if not active[i] and residual[i] > KKT_TOLERANCE]
+        if not pending:
+            break
+        score = normalized(z)
+        worst = max(pending, key=lambda i: residual[i])
+        active[worst] = True
+        z = z.copy(); z[worst] = lower[worst] if score[worst] < 0 else upper[worst]
+        z, polished = solve(z, np.array([i for i in selected if not active[i]], dtype=int))
+        if polished is not None:
+            result = polished
+    scores_at = normalized(z)
+    residual = np.abs(equations(z)[selected])
+    if (result is not None and not result.success) or not len(residual) or np.max(residual) > KKT_TOLERANCE:
+        detail = ', '.join(f'{n}={np.exp(v):.3g} (score {sc:+.2e})'
+                           for n, v, sc, u in zip(names, z, scores_at, unused) if not u)
+        raise FitError('empirical-Bayes moment equations have no solution inside the bounds '
+                       f'(largest KKT residual {np.max(residual) if len(residual) else np.nan:.2e} > {KKT_TOLERANCE:g}; '
+                       f'{detail}). Use a fixed prior, prior_mode="none", fewer EB hyperparameters '
+                       '(empirical_bayes_decay=False) or the boundary-avoiding hyperparameter_penalty="gamma2".')
     at_bound = tuple(bool(abs(z[i]-lower[i]) < 1e-6 or abs(z[i]-upper[i]) < 1e-6) for i in range(len(names)))
     return Hyperparameters(tuple((n, float(np.exp(v))) for n, v in zip(names, z)),
-                           tuple(float(e) for e in normalized(z)), at_bound, bool(result.success), float(result.optimality))
+                           tuple(float(e) for e in scores_at), at_bound, True,
+                           float(np.max(residual)))
+
+
+ONE_DIMENSIONAL_GRID = 241   # log-spaced points over the bounds (spacing ~ x1.11 in width)
+
+
+def _one_dimensional(i, start, lower, upper, raw):
+    """All KKT points of one bounded log-hyperparameter, and the selected one.
+
+    Admissible points: interior roots where the score changes sign from + to -
+    (local maxima of the integrated estimating function F(v) = int score dv,
+    which is the restricted log-likelihood when the working weights equal the
+    covariance), the lower bound if its score is <= 0, the upper bound if >= 0.
+    The selected point maximizes F (trapezoid on the scan plus the candidates).
+    """
+    def score(v):
+        z = start.copy(); z[i] = v
+        return float(raw(z)[0][i])
+    grid = np.linspace(lower[i], upper[i], ONE_DIMENSIONAL_GRID)
+    values = np.array([score(v) for v in grid])
+    candidates = []
+    if values[0] <= 0:
+        candidates.append(grid[0])
+    if values[-1] >= 0:
+        candidates.append(grid[-1])
+    for k in np.flatnonzero((values[:-1] > 0) & (values[1:] <= 0)):
+        if values[k+1] == 0:
+            candidates.append(grid[k+1]); continue
+        candidates.append(optimize.brentq(score, grid[k], grid[k+1], xtol=1e-13, rtol=1e-14, maxiter=200))
+    if not candidates:   # cannot happen for a continuous score; kept as a guard
+        raise FitError('empirical-Bayes bracketing found no admissible point')
+    points = np.unique(np.r_[grid, candidates])
+    point_values = np.array([values[np.flatnonzero(grid == v)[0]] if np.any(grid == v) else score(v) for v in points])
+    integral = np.r_[0., np.cumsum(.5*(point_values[1:]+point_values[:-1])*np.diff(points))]
+    objective = [integral[np.searchsorted(points, c)] for c in candidates]
+    z = start.copy(); z[i] = candidates[int(np.argmax(objective))]
+    return z, len(candidates)
 
 
 def with_prior(problem: JointProblem, **values: float) -> JointProblem:
@@ -423,15 +552,16 @@ def _score_derivatives(state: Linearization, model: object) -> tuple[np.ndarray,
     if model.positive_four_loop:
         values,sd,gradients=positive_scores(state,model)
         return values/sd,gradients
+    penalty = penalty_scores(model.hyperparameter_names, getattr(model, 'hyperparameter_penalty', None))
     scales = model.prior_scales()
     b,fh=_moment_projection(state,scales)
     v = b@state.residual
     bf = b@fh
     smat = bf@bf.T+state.covariance_contraction(b)
     normalized, gradients = [], []
-    for derivative in model.prior_log_derivatives():
+    for derivative, extra in zip(model.prior_log_derivatives(), penalty):
         d = 2*np.asarray(derivative)
-        raw = .5*(v@(d*v)-np.sum(d*np.diag(smat)))
+        raw = .5*(v@(d*v)-np.sum(d*np.diag(smat)))+extra
         weighted = d[:,None]*smat
         sd = np.sqrt(max(.5*np.sum(weighted*weighted.T), 1e-300))
         normalized.append(raw/sd)
@@ -474,22 +604,13 @@ def propagate_hyperparameters(problem: JointProblem, solution: JointSolution,
 
     def stationarity(state: Linearization, z: np.ndarray, residual_gradient: bool = False
                      ) -> tuple[np.ndarray, np.ndarray]:
+        # The estimator solves the KKT system: the normalized (penalized) scores
+        # of the FREE hyperparameters vanish, active/unused ones stay fixed.
+        # Its implicit response therefore differentiates q[free] = 0 (before
+        # 2026-12-24 the least-squares stationarity sum_i q_i dq_i/dh was used,
+        # which matched the old least-squares estimator, not a root).
         q, qr = _score_derivatives(state, model_at(z))
-        if continuum.positive_four_loop:
-            masked=np.ones(len(names),bool);masked[free]=False
-            q[masked]=0.;qr[masked]=0.
-        gradients, residuals = [], []
-        for j in free:
-            plus, minus = z.copy(), z.copy(); plus[j] += step; minus[j] -= step
-            qp, rp = _score_derivatives(state, model_at(plus))
-            qm, rm = _score_derivatives(state, model_at(minus))
-            if continuum.positive_four_loop:
-                qp[masked]=0.;qm[masked]=0.;rp[masked]=0.;rm[masked]=0.
-            qh = (qp-qm)/(2*step)
-            gradients.append(qh@q)
-            if residual_gradient:
-                residuals.append(qh@qr + q@((rp-rm)/(2*step)))
-        return np.asarray(gradients), np.asarray(residuals)
+        return q[free], (qr[free] if residual_gradient else None)
 
     k, n = len(solution.means), len(problem.x)
     # Derivative through coefficient estimates in the tangent/moment equations.
@@ -580,7 +701,8 @@ def solve_empirical_bayes(problem: JointProblem, *, iterations: int = 100, propa
     report = [*estimate.values]
     report += [('hyperparameter_optimizer_success', float(estimate.optimizer_success)),
                ('hyperparameter_optimizer_optimality', estimate.optimizer_optimality),
-               ('hyperparameter_outer_iterations', float(outer_iteration+1))]
+               ('hyperparameter_outer_iterations', float(outer_iteration+1)),
+               ('hyperparameter_solutions', float(estimate.solutions))]
     derivatives = continuum.prior_log_derivatives()
     for name,derivative in zip(values, derivatives):
         lower,upper=_bounds(name)
@@ -589,6 +711,8 @@ def solve_empirical_bayes(problem: JointProblem, *, iterations: int = 100, propa
         report.append((f'{name}_structurally_unused',float(not np.any(derivative))))
     report += [(f'normalized_score_{n}', z) for n, z in zip(values, estimate.normalized_scores)]
     report += [(f'{n}_at_bound', float(b)) for n, b in zip(values, estimate.at_bound)]
+    report.append(('hyperparameter_penalty_gamma2', float(getattr(continuum, 'hyperparameter_penalty', None) == 'gamma2')))
+    report.append(('hyperparameter_boundary_solution', float(any(estimate.at_bound))))
     if solution.quality is not None:
         solution = replace(solution, quality=replace(solution.quality,
             q_method=solution.quality.q_method+'; Q/score conditional on selected EB hyperparameters'))

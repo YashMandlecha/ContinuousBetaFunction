@@ -184,3 +184,29 @@ def test_stale_fit_cannot_be_relabeled_by_changed_controls():
     changed=make_joint_configuration(engine,windows=((3,6),),degrees=(8,),model_averaging=False)
     with pytest.raises(RuntimeError,match='active controls'):
         require_fitted_configuration(result,changed)
+
+
+def test_cache_mismatch_report_names_the_changed_beta_model(tmp_path):
+    """A t0 checkpoint refused after a beta-fit change says what changed, in words."""
+    from betafn import chiral_scale_cache as cache
+    old={'curves':[{'key':['all','wilson','p'],'domain':[0.7,20.1],
+                    'members':[{'bound':{'model':{'arguments':{'degree':7,'pole_scale':8.0}}}}]}],
+         'mean':[1.,2.],'covariance':[[1.,0.],[0.,1.]],
+         'source_partition':{'groups':[{'kind':'ensemble'}]},'configuration':{'region':'a'},
+         'implementation':{'x.py':'1'}}
+    new={**old,'curves':[{**old['curves'][0],'domain':[0.7,20.1008],
+                          'members':[{'bound':{'model':{'arguments':{'degree':8,'pole_scale':8.0}}}}]}],
+         'mean':[1.,2.,3.],'covariance':[[1.,0.,0.],[0.,1.,0.],[0.,0.,1.]],
+         'source_partition':{'groups':[{'kind':'ensemble'},{'kind':'normalization'}]}}
+    lines=cache.describe_contract_changes(old,new)
+    assert 'beta-function model (all/wilson/p): degree 7 -> 8' in lines
+    assert any(l.startswith('measured coupling range') for l in lines)
+    assert 'beta-function coefficients: size (2,) -> (3,)' in lines
+    assert any('kinds added/removed: normalization' in l for l in lines)
+    assert not any(l.startswith(('t0-fit settings','fit code')) for l in lines)
+    report=cache.mismatch_report({'candidates':[
+        dict(saved='2026-12-20 10:00',details=['older'],changed_sections=['curves']),
+        dict(saved='2026-12-22 01:15',details=lines,changed_sections=['curves'])]})
+    assert report.splitlines()[0].startswith('Newest saved t0 checkpoint (2026-12-22 01:15)')
+    assert 'degree 7 -> 8' in report and '1 older checkpoint' in report
+    assert cache.mismatch_report({'candidates':[]}).startswith('No saved t0 checkpoint')

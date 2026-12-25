@@ -26,8 +26,9 @@ EXTRA_OPTIONS = {
     'HYBRID_UV_MATCH_WINDOW', 'HYBRID_UV_CORRECTION_POWERS',
     'HYBRID_LAMBDA_INTEGRATION_POINTS', 'HYBRID_LAMBDA_QUADRATURE_TOLERANCE',
     'HYBRID_LAMBDA_SHOW_MSBAR',
+    'RUN_ALL_VOLUME_STATISTICS',  # diagnostic-only figure; studies may skip its extra processing
 }
-PATH_OPTIONS = {'DATA_DIR', 'HYBRID_OUTPUT_ROOT', 'SINGLE_OUTPUT_ROOT', 'COMPACTIFIED_OUTPUT_ROOT', 'TOOLKIT_ROOT', 'EXISTING_QCD_SITE',
+PATH_OPTIONS = {'DATA_DIR', 'PREPARATION_OUTPUT_ROOT', 'RUN_RECORD_ROOT', 'CHIRAL_SCALE_CACHE_ROOT', 'HYBRID_OUTPUT_ROOT', 'SINGLE_OUTPUT_ROOT', 'COMPACTIFIED_OUTPUT_ROOT', 'TOOLKIT_ROOT', 'EXISTING_QCD_SITE',
                 'RUNDEC_MODULE_DIR', 'QCDEVOL_PACKAGE_DIR', 'PHYSICAL_ARCHIVE',
                 'PHYSICAL_FLOW_PROJECTION_NPZ', 'PHYSICAL_FLOW_PROJECTION_JSON',
                 'ENERGY_COEFFICIENT_COEFFICIENT_FILE'}
@@ -64,7 +65,7 @@ def compile_cells(notebook, overrides):
                     if (isinstance(target, ast.Name) and target.id in overrides
                             and (cell['id'] in CONTROL_IDS or target.id in EXTRA_OPTIONS)):
                         replacement=ast.parse(f"_RUN_OVERRIDES[{target.id!r}]",mode='eval').body
-                        if target.id in ('COMPACTIFIED_OPTIONS', 'ONE_LOOP_PROCESSING_OPTIONS'):
+                        if target.id in ('COMPACTIFIED_OPTIONS', 'ONE_LOOP_PROCESSING_OPTIONS', 'AUTOCORRELATION_OPTIONS'):
                             # A worker-only or checkpoint-only override must not
                             # reset the notebook's scientific model settings.
                             node.value=ast.Dict(keys=[None,None],values=[node.value,replacement])
@@ -121,7 +122,11 @@ def main(argv=None):
                         help='Export current compactified settings; validate only, never fit')
     parser.add_argument('--workers', type=int, help='Default workers per stage; SLURM allocation by default, 1 locally')
     parser.add_argument('--toolkit-root', type=Path)
+    parser.add_argument('--notebook', type=Path, default=NOTEBOOK,
+                        help='Pipeline notebook to execute (default: the maintained nf4_notebook.ipynb); '
+                             'analysis_scripts use a frozen snapshot so the live notebook is never read mid-study')
     args=parser.parse_args(argv)
+    notebook_path=args.notebook.expanduser().resolve()
     if args.export_covariance_study:
         args.validate_only=True
     overrides=json.loads(args.config.read_text()) if args.config else {}
@@ -141,6 +146,12 @@ def main(argv=None):
     for key in PATH_OPTIONS & overrides.keys():
         if overrides[key] is not None:
             overrides[key]=Path(overrides[key]).expanduser().resolve()
+    def _as_tuple(value):
+        return tuple(_as_tuple(v) for v in value) if isinstance(value,list) else value
+    for _name in ('COMPACTIFIED_OPTIONS', 'AUTOCORRELATION_OPTIONS'):
+        if isinstance(overrides.get(_name),dict):
+            # JSON has no tuples; the notebook declares these options as tuples.
+            overrides[_name]={k:_as_tuple(v) for k,v in overrides[_name].items()}
     if isinstance(overrides.get('PHYSICAL_CADENCES'),list):
         records=overrides['PHYSICAL_CADENCES']
         overrides['PHYSICAL_CADENCES']={(r['ensemble'],r['stream']):r['cadence'] for r in records}
@@ -156,7 +167,7 @@ def main(argv=None):
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
-    payload=NOTEBOOK.read_bytes()
+    payload=notebook_path.read_bytes()
     notebook=json.loads(payload)
     prepared=compile_cells(notebook,overrides)
     cell_sources={cell['id']:''.join(cell['source']) for cell in notebook['cells']
@@ -164,12 +175,12 @@ def main(argv=None):
     del notebook  # Large embedded figures are not part of batch execution.
     namespace={'__name__':'__main__','_RUN_OVERRIDES':overrides,'_VALIDATE_ONLY':args.validate_only,'_BATCH_MODE':True}
     from .run_records import RunRecorder
-    recorder=RunRecorder(NOTEBOOK)
+    recorder=RunRecorder(notebook_path)
     original_cwd=Path.cwd()
     started=time.monotonic()
     output_lock = None
     try:
-        os.chdir(NOTEBOOK.parent)
+        os.chdir(NOTEBOOK.parent)  # same working directory as the notebook, even for a snapshot
         for cell_id,code in prepared:
             if args.validate_only and cell_id not in CONTROL_IDS and not (
                     args.export_covariance_study and cell_id=='880a3a98'):

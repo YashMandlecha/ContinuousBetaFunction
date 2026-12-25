@@ -197,8 +197,31 @@ class CompactifiedPolynomialModel:
     # matching_loops=4. Carried by the model, not by the three-coefficient
     # theory tuple, so stored fits and the Lambda stage keep their inputs.
     four_loop_coefficient: float | None = None
+    # Empirical-Bayes width estimation only. None: unpenalized moment equations
+    # (a width may land on its lower bound, i.e. the free coefficients are
+    # switched off). 'gamma2': boundary-avoiding penalized estimate, a
+    # Gamma(shape 2, rate -> 0) hyperprior on every width (Chung, Rabe-Hesketh,
+    # Dorie, Gelman and Liu, Psychometrika 78 (2013) 685,
+    # https://doi.org/10.1007/s11336-013-9328-2): adds +1 to the score of
+    # every log width, so a width can never collapse to zero.
+    # The penalty is proper only for a width shared by at least two coordinates:
+    # for one coordinate the marginal score in log s tends to -1 as s -> inf, so
+    # +1 leaves no maximum (the width runs to its upper bound). Such blocks are
+    # rejected below; hold them fixed instead (empirical_bayes_taylor=False).
+    hyperparameter_penalty: str | None = None
+    # Hybrid prior: estimate the Taylor-block width(s) by EB (True, historical
+    # default) or keep the declared taylor_width/taylor_decay fixed (False).
+    # One Taylor order is one number: an EB width from it has one degree of
+    # freedom, so a data-independent scale (e.g. |b3^GF|) is the robust choice.
+    empirical_bayes_taylor: bool = True
 
     def __post_init__(self) -> None:
+        if self.hyperparameter_penalty not in (None, 'gamma2'):
+            raise ConfigurationError("hyperparameter_penalty must be None or 'gamma2'")
+        if not isinstance(self.empirical_bayes_taylor, bool):
+            raise ConfigurationError('empirical_bayes_taylor must be bool')
+        if not self.empirical_bayes_taylor and (self.prior_basis != 'hybrid' or self.positive_four_loop):
+            raise ConfigurationError('empirical_bayes_taylor=False applies to the hybrid prior only (not with positive_four_loop)')
         if self.theory_adapted:
             self._validate_theory_adapted()
         if self.matching_loops == 4 and self.theory_adapted:
@@ -307,10 +330,14 @@ class CompactifiedPolynomialModel:
     @property
     def hyperparameter_names(self) -> tuple[str, ...]:
         """Prior hyperparameters, in the order of prior_log_derivatives."""
-        if self.prior_basis == 'hybrid':
-            return (('taylor_width', 'taylor_decay', 'prior_width', 'prior_decay') if self.empirical_bayes_decay
-                    else ('taylor_width','prior_width'))
-        return ('prior_width', 'prior_decay') if self.empirical_bayes_decay else ('prior_width',)
+        return tuple(name for width, decay, _ in self._estimated_blocks()
+                     for name in ((width, decay) if self.empirical_bayes_decay else (width,)))
+
+    def _estimated_blocks(self) -> tuple[tuple[str, str, int], ...]:
+        blocks = self._blocks()
+        if self.prior_basis == 'hybrid' and not self.empirical_bayes_taylor:
+            return tuple(b for b in blocks if b[0] != 'taylor_width')
+        return blocks
 
     def _blocks(self) -> tuple[tuple[str, str, int], ...]:
         k = self.prior_parameter_count
@@ -329,10 +356,12 @@ class CompactifiedPolynomialModel:
     def prior_log_derivatives(self) -> tuple[np.ndarray, ...]:
         """d log s_j / d log h for each hyperparameter h, in hyperparameter_names order."""
         vectors, start, k = [], 0, self.prior_parameter_count
-        for _, _, size in self._blocks():
-            for orders in ((np.ones(size), np.arange(size, dtype=float)) if self.empirical_bayes_decay else (np.ones(size),)):
-                vector = np.zeros(k); vector[start:start+size] = orders
-                vectors.append(vector)
+        estimated = {b[0] for b in self._estimated_blocks()}
+        for width, _, size in self._blocks():
+            if width in estimated:
+                for orders in ((np.ones(size), np.arange(size, dtype=float)) if self.empirical_bayes_decay else (np.ones(size),)):
+                    vector = np.zeros(k); vector[start:start+size] = orders
+                    vectors.append(vector)
             start += size
         return tuple(vectors)
 
